@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+r"""raven_run.py - RAVEN Contract 4-A: the CONSUME side (verify -> grant -> run).
+
+Fetch a published app, VERIFY it (reusing C3's raven_sign.verify -- never re-implemented),
+show its capabilities as off-by-default checkboxes, grant, and RUN it launched in an ISOLATED
+context (a sandboxed iframe served at /app/<token>/) bound to a per-app scoped capability
+surface (C1 AppCapabilities over its own grants + sandbox dir). Refuses tampered/bad-sig
+bundles; warns + confirm-gates an unknown signer.
+
+HONEST BOUNDARY: enforcement is at RAVEN's API/ROUTING layer -- real for an app that uses
+RAVEN's APIs. NOT OS isolation: a running app's UI shares the bundled Chromium; a
+non-cooperative app that bypasses RAVEN's APIs isn't OS-contained until Phase 2 (AppContainer).
+A signed Red app is still Red. (The can't-reach-management-routes/can't-escape proof, graceful
+degradation, and the revocable trust list are C4-B.)
+"""
+from __future__ import annotations
+import io, json, os, secrets, shutil, sys, time, zipfile
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import raven_sign
+import capabilities
+
+ROOT = Path(__file__).resolve().parent
+APPS_DIR = ROOT / "apps"
+TRUST_PATH = APPS_DIR / "installed.json"
+GRANTS_PATH = str(ROOT / "grants.json")
+_TOKENS = {}  # per-launch app token -> app id
+
+
+def available() -> bool:
+    return raven_sign.available()
+
+
+def known_dids():
+    """For the dogfood, the local developer identity is the single 'known' signer."""
+    try:
+        _, _, did = raven_sign.ensure_identity()
+        return {did}
+    except Exception:
+        return set()
+
+
+def _trust():
+    try:
+        d = json.loads(TRUST_PATH.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_trust(t):
+    APPS_DIR.mkdir(exist_ok=True)
+    TRUST_PATH.write_text(json.dumps(t, indent=2), encoding="utf-8")
+
+
+def _unpack(archive_bytes, dest):
+    dest = Path(dest)
+    if dest.exists():
+        shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    droot = str(dest.resolve())
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as z:
+        for name in z.namelist():
+            p = (dest / name).resolve()
+            try:
+                if os.path.commonpath([str(p), droot]) != droot:
+                    continue  # refuse path traversal in the archive
+            except Exception:
+                continue
+            if name.endswith("/"):
+                continue
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(z.read(name))
+
+
+def install(appid, confirm_unknown=False):
+    if not available():
+        return {"available": False}
+    rp = raven_sign.read_published(appid)
+    if not rp:
+        return {"available": True, "ok": False, "reason": "not found in registry: %r" % appid}
+    archive, manifest = rp
+    v = raven_sign.verify(archive, manifest, known_dids=known_dids())
+    if not v["ok"]:
+        return {"available": True, "ok": False, "refused": True,
+                "reason": "REFUSED -- verify failed: " + "; ".join(v["reasons"]), "verify": v}
+    if v["known_signer"] is False and not confirm_unknown:
+        return {"available": True, "ok": False, "needs_confirm": True,
+                "reason": "UNKNOWN SIGNER -- review the did and confirm before installing", "verify": v}
+    appdir = APPS_DIR / appid
+    _unpack(archive, appdir)
+    t = _trust()
+    t[appid] = {"app": appid, "name": manifest.get("name"), "version": manifest.get("version"),
+                "did": manifest.get("did"), "risk": v["risk"], "capabilities": manifest.get("capabilities", {}),
+                "dir": str(appdir), "installed_at": int(time.time()),
+                "unknown_signer_confirmed": bool(v["known_signer"] is False and confirm_unknown)}
+    _save_trust(t)
+    # grants are OFF by default: we deliberately set nothing in the grant store.
+    return {"available": True, "ok": True, "installed": t[appid], "verify": v,
+            "capabilities": manifest.get("capabilities", {}), "risk": v["risk"]}
+
+
+def installed():
+    t = _trust()
+    gs = capabilities.GrantStore(GRANTS_PATH)
+    return {"installed": [{**e, "grants": gs.get_grants(appid)} for appid, e in t.items()]}
+
+
+def grant(appid, cap, on):
+    gs = capabilities.GrantStore(GRANTS_PATH)
+    gs.set_grant(appid, cap, bool(on))
+    return {"app": appid, "grants": gs.get_grants(appid)}
+
+
+def launch(appid):
+    t = _trust()
+    if appid not in t:
+        return {"ok": False, "reason": "not installed: %r" % appid}
+    tok = secrets.token_urlsafe(16)
+    _TOKENS[tok] = appid
+    return {"ok": True, "app": appid, "token": tok, "url": "/app/%s/index.html" % tok,
+            "risk": t[appid].get("risk"), "did": t[appid].get("did"),
+            "note": "launched in a sandboxed iframe (opaque origin); reaches capabilities only via /api/app/call."}
+
+
+def uninstall(appid):
+    """Remove EVERYTHING for an app: its files (apps/<id>/), its grants (grants.json),
+    its trust entry, and INVALIDATE all its launch tokens. Idempotent + safe on a
+    never-installed id."""
+    t = _trust()
+    existed = appid in t
+    appdir = APPS_DIR / appid
+    removed_dir = appdir.exists()
+    shutil.rmtree(appdir, ignore_errors=True)
+    gs = capabilities.GrantStore(GRANTS_PATH)
+    had_grants = bool(gs.get_grants(appid))
+    gs.clear_app(appid)
+    if existed:
+        t.pop(appid, None); _save_trust(t)
+    toks = [k for k, v in list(_TOKENS.items()) if v == appid]
+    for k in toks:
+        _TOKENS.pop(k, None)
+    return {"ok": True, "app": appid, "was_installed": existed,
+            "removed": {"dir": removed_dir, "grants": had_grants, "tokens": len(toks)}}
+
+
+def close_token(token):
+    """Invalidate a launch token when its app window closes (best-effort, where the UI
+    can signal it). A closed/stale token -> app_call denied."""
+    existed = token in _TOKENS
+    _TOKENS.pop(token, None)
+    return {"ok": True, "closed": existed}
+
+
+def _appcaps(appid):
+    e = _trust().get(appid)
+    if not e:
+        return None
+    manifest = {"app": appid, "capabilities": e.get("capabilities", {})}
+    gs = capabilities.GrantStore(GRANTS_PATH)
+    return capabilities.AppCapabilities(appid, manifest, str(APPS_DIR / appid), gs)
+
+
+def app_call(token, op, args):
+    appid = _TOKENS.get(token)
+    if not appid:
+        return {"ok": False, "error": "invalid_app_token"}
+    ctx = _appcaps(appid)
+    if ctx is None:
+        return {"ok": False, "error": "app_not_installed"}
+    args = args or {}
+    if op == "fs_read":
+        return ctx.fs_read(args.get("path", ""))
+    if op == "fs_write":
+        return ctx.fs_write(args.get("path", ""), args.get("data", ""))
+    if op == "net_fetch":
+        return ctx.net_fetch(args.get("url", ""))
+    return {"ok": False, "error": "unknown_op: %r" % op}
+
+
+def serve_app(token, relpath):
+    """Return the abs Path of /app/<token>/<relpath> within the app's dir, or None."""
+    appid = _TOKENS.get(token)
+    if not appid:
+        return None
+    appdir = (APPS_DIR / appid).resolve()
+    p = (appdir / (relpath or "index.html")).resolve()
+    try:
+        if os.path.commonpath([str(p), str(appdir)]) != str(appdir):
+            return None
+    except Exception:
+        return None
+    return p if p.is_file() else None
+
+
+def _selftest() -> int:
+    res = []
+    def chk(name, ok):
+        res.append(bool(ok)); print(("  [pass] " if ok else "  [FAIL] ") + name); assert ok, name
+
+    # non-crypto: safe unpack refuses path traversal
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("ok.txt", "hi"); z.writestr("../evil.txt", "no")
+    import tempfile
+    d = os.path.join(tempfile.mkdtemp(), "app")
+    _unpack(buf.getvalue(), d)
+    chk("unpack writes in-dir files", os.path.isfile(os.path.join(d, "ok.txt")))
+    chk("unpack REFUSES path traversal (../evil)", not os.path.isfile(os.path.join(os.path.dirname(d), "evil.txt")))
+    # invalid app token denied
+    chk("invalid app token denied", app_call("nope", "fs_read", {"path": "x"})["error"] == "invalid_app_token")
+
+    if not available():
+        print("  [skip] verify-gated install keystone (cryptography bundled for the embedded python only)")
+        print("\n%d checks passed, 0 failed" % len(res)); return 0
+
+    # full keystone (host): publish -> install -> grant -> scoped run; refuse tampered; unknown confirm
+    sk, raw, did = raven_sign.ensure_identity()
+    raven_sign.publish(raven_sign.HELLO); raven_sign.publish(raven_sign.HELLONET)
+    r = install("raven.sample.hello")
+    chk("install hello-raven: verify ok + unpacked", r.get("ok") and os.path.isfile(str(APPS_DIR / "raven.sample.hello" / "greeting.txt")))
+    chk("install surfaces verify (sig+hash) + risk green + did", r["verify"]["valid_signature"] and r["verify"]["hash_matches"] and r["risk"] == "green" and r["verify"]["signer_did"] == did)
+    rn = install("raven.sample.hellonet")
+    chk("install hello-net: risk RED", rn.get("ok") and rn["risk"] == "red")
+    gs = capabilities.GrantStore(GRANTS_PATH)
+    gs.set_grant("raven.sample.hello", "fs_read", False)
+    lc = launch("raven.sample.hello"); tok = lc["token"]
+    chk("launch issues a per-app token + isolated url", lc["ok"] and tok and lc["url"].startswith("/app/"))
+    chk("granted app can NOT use an UNGRANTED capability", app_call(tok, "fs_read", {"path": "greeting.txt"})["error"] == "capability_not_granted")
+    grant("raven.sample.hello", "fs_read", True)
+    rr = app_call(tok, "fs_read", {"path": "greeting.txt"})
+    chk("after grant: app reads its file via the scoped channel", rr.get("ok") and "RAVEN" in (rr.get("text") or ""))
+    chk("app can't escape its sandbox dir (../)", app_call(tok, "fs_read", {"path": "../../grants.json"}).get("error") in ("capability_scope_denied", "capability_not_granted"))
+    # TAMPER: flip a byte in the published bundle -> install refuses
+    appbase = raven_sign.REGISTRY / "raven.sample.hello-1.0.0.zip"
+    orig = appbase.read_bytes(); bad = bytearray(orig); bad[len(bad) // 2] ^= 0x01; appbase.write_bytes(bytes(bad))
+    rt = install("raven.sample.hello")
+    appbase.write_bytes(orig)  # restore
+    chk("TAMPERED bundle REFUSES to install (verify)", rt.get("ok") is False and rt.get("refused") is True)
+    # UNKNOWN signer: re-sign with a throwaway key, publish, install -> needs_confirm
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+    sk2 = Ed25519PrivateKey.generate()
+    raw2 = sk2.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    did2 = raven_sign.did_from_pubraw(raw2)
+    arch2, man2 = raven_sign.build_signed_manifest(raven_sign.HELLO, sk2, raw2, did2)
+    (raven_sign.REGISTRY / "raven.sample.hello-1.0.0.zip").write_bytes(arch2)
+    (raven_sign.REGISTRY / "raven.sample.hello-1.0.0.manifest.json").write_text(json.dumps(man2), encoding="utf-8")
+    ru = install("raven.sample.hello")
+    chk("UNKNOWN signer -> needs_confirm (not silently installed)", ru.get("ok") is False and ru.get("needs_confirm") is True)
+    rc = install("raven.sample.hello", confirm_unknown=True)
+    chk("UNKNOWN signer installs only AFTER explicit confirm", rc.get("ok") is True)
+    raven_sign.publish(raven_sign.HELLO)  # restore registry to the known signer
+
+    # ---- C4-B: graceful degradation / revoke-immediate / uninstall / stale-token ----
+    install("raven.sample.hellonet")
+    tn = launch("raven.sample.hellonet")["token"]
+    rd = app_call(tn, "net_fetch", {"url": "http://127.0.0.1:1/"})
+    chk("DEGRADE: hello-net with network DENIED -> clean capability_not_granted (runs, no crash)",
+        rd.get("ok") is False and rd.get("error") == "capability_not_granted")
+    install("raven.sample.hello")
+    th = launch("raven.sample.hello")["token"]
+    grant("raven.sample.hello", "fs_read", True)
+    chk("granted -> reads on its token", app_call(th, "fs_read", {"path": "greeting.txt"}).get("ok") is True)
+    grant("raven.sample.hello", "fs_read", False)  # REVOKE (no relaunch)
+    chk("REVOKE is immediate -> next call on the SAME token denied",
+        app_call(th, "fs_read", {"path": "greeting.txt"}).get("error") == "capability_not_granted")
+    un = uninstall("raven.sample.hello")
+    chk("UNINSTALL removes the app dir", not (APPS_DIR / "raven.sample.hello").exists())
+    chk("UNINSTALL clears grants from grants.json",
+        not capabilities.GrantStore(GRANTS_PATH).get_grants("raven.sample.hello"))
+    chk("UNINSTALL invalidates tokens -> STALE token denied",
+        app_call(th, "fs_read", {"path": "greeting.txt"}).get("error") == "invalid_app_token")
+    chk("post-uninstall: launch refused (no trust entry)", launch("raven.sample.hello").get("ok") is False)
+    close_token(tn)
+    chk("close_token -> that token is now stale/denied", app_call(tn, "net_fetch", {"url": "http://x/"}).get("error") == "invalid_app_token")
+
+    print("\n%d checks passed, 0 failed" % len(res)); return 0
+
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        sys.exit(_selftest())

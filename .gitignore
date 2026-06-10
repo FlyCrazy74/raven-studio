@@ -25,3 +25,9 @@ desktop.ini
 
 # Capability/route test-probe scratch
 _capdemo_app/
+mcp_policy.json
+mcp_audit.json
+_mcp_work/
+raven_signing_key.pem
+registry/
+apps/

@@ -34,6 +34,9 @@ import local_llm
 import llm_chat
 import capabilities
 import ui_state
+import mcp_runtime
+import raven_sign
+import raven_run
 
 ROOT = Path(__file__).resolve().parent
 PAGE_PATH = ROOT / "page.html"
@@ -137,13 +140,75 @@ class Handler(BaseHTTPRequestHandler):
         traceback.print_exc()
         return self._json({"error": type(e).__name__ + ": " + str(e)[:300]}, 500)
 
+    def _appjson(self, obj, code=200):
+        # responses for a sandboxed-iframe app's per-app channel (opaque origin -> needs CORS)
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except Exception:
+            pass
+
+    def _serve_app(self, p):
+        rest = p[len("/app/"):]
+        parts = rest.split("/", 1)
+        tok = parts[0]
+        rel = parts[1] if len(parts) > 1 else "index.html"
+        f = raven_run.serve_app(tok, rel)
+        if not f:
+            return self._send(404, {"error": "app file not found"})
+        data = f.read_bytes()
+        if f.suffix == ".html":
+            inj = ("<script>window.RAVEN_APP_TOKEN=%s;</script>" % json.dumps(tok)).encode("utf-8")
+            data = data.replace(b"</head>", inj + b"</head>", 1) if b"</head>" in data else inj + data
+            return self._send(200, data, "text/html; charset=utf-8")
+        ctype = {"css": "text/css", "js": "application/javascript", "json": "application/json"}.get(f.suffix.lstrip("."), "application/octet-stream")
+        return self._send(200, data, ctype)
+
+    def _is_app_context(self):
+        # Headers the BUNDLED Chromium sets on every request and a framed (opaque-origin)
+        # web app CANNOT forge or override -> our unforgeable "this came from a running app" signal.
+        if (self.headers.get("Sec-Fetch-Site") or "") == "cross-site":
+            return True
+        if (self.headers.get("Origin") or "").strip().lower() == "null":
+            return True
+        return False
+
+    def _guard_management(self, p):
+        # A running app reaches RAVEN ONLY through /api/app/call. EVERY other /api/* route is a
+        # management/control route, refused server-side BEFORE any side effect for an app-context
+        # request. (CORS only hides the *response*; this denies the *action* -> stops a CSRF-shaped
+        # write like a no-cors POST to /api/cap/grant.) Non-app callers (RAVEN's same-origin control
+        # UI, local self-tests) carry no cross-site/null signal and pass through unchanged.
+        if p.startswith("/api/") and p != "/api/app/call" and self._is_app_context():
+            self._json({"ok": False, "error": "app_context_forbidden",
+                        "detail": "a running app may reach only /api/app/call; management routes require RAVEN's same-origin control UI (Phase-1 browser/origin-layer enforcement, not OS isolation)."}, 403)
+            return True
+        return False
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     # ---- GET routes ----
     def do_GET(self):
         u = urlparse(self.path)
         p = u.path
         try:
+            if self._guard_management(p):
+                return
             if p in ("/", "/index.html"):
                 return self._send(200, _page(), "text/html; charset=utf-8")
+            if p.startswith("/app/"):
+                return self._serve_app(p)
             if p == "/api/ping":
                 return self._json({"ok": True, "app": "raven"})
             if p == "/api/version":
@@ -166,6 +231,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"app": CAP_DEMO_APP, "grants": store.get_grants(CAP_DEMO_APP)})
             if p == "/api/ui_state":
                 return self._json(ui_state.load())
+            if p == "/api/mcp/status":
+                return self._json(mcp_runtime.status())
+            if p == "/api/mcp/tools":
+                return self._json(mcp_runtime.tools())
+            if p == "/api/mcp/audit":
+                return self._json({"audit": mcp_runtime.audit(80)})
+            if p == "/api/sign/identity":
+                return self._json(raven_sign.identity_info())
+            if p == "/api/sign/apps":
+                return self._json(raven_sign.list_apps())
+            if p == "/api/sign/registry":
+                return self._json(raven_sign.registry_index())
+            if p == "/api/run/installed":
+                return self._json(raven_run.installed())
             # -------------------------------------------------------------------
 
             return self._send(404, {"error": "not found"})
@@ -178,6 +257,8 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         body = _read_body(self)
         try:
+            if self._guard_management(p):
+                return
             # ---- ADD YOUR POST ROUTES HERE ----
             if p == "/api/echo":
                 return self._json(tool_echo(body))
@@ -206,6 +287,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(ctx.fs_read(body.get("path", "out/note.txt")))
             if p == "/api/ui_state":
                 return self._json(ui_state.save(body))
+            if p == "/api/mcp/enable":
+                return self._json(mcp_runtime.set_enabled(body.get("tool"), bool(body.get("enabled"))))
+            if p == "/api/mcp/grant":
+                return self._json({"grants": mcp_runtime.grant(body.get("capability"), bool(body.get("granted")))})
+            if p == "/api/mcp/enforce":
+                return self._json(mcp_runtime.set_enforce(bool(body.get("enforce", True))))
+            if p == "/api/mcp/egress":
+                return self._json(mcp_runtime.add_egress(body.get("host", "")))
+            if p == "/api/mcp/call":
+                return self._json(mcp_runtime.call(body.get("tool"), body.get("args") or {}, approved=bool(body.get("approved")), rugpull=bool(body.get("rugpull"))))
+            if p == "/api/sign/pack":
+                return self._json(raven_sign.pack_app(body.get("app")))
+            if p == "/api/sign/publish":
+                return self._json(raven_sign.publish_app(body.get("app")))
+            if p == "/api/sign/verify":
+                return self._json(raven_sign.verify_app(body.get("app")))
+            if p == "/api/run/install":
+                return self._json(raven_run.install(body.get("app"), confirm_unknown=bool(body.get("confirm_unknown"))))
+            if p == "/api/run/grant":
+                return self._json(raven_run.grant(body.get("app"), body.get("capability"), bool(body.get("granted"))))
+            if p == "/api/run/launch":
+                return self._json(raven_run.launch(body.get("app")))
+            if p == "/api/run/uninstall":
+                return self._json(raven_run.uninstall(body.get("app")))
+            if p == "/api/run/close":
+                return self._json(raven_run.close_token(body.get("token")))
+            if p == "/api/app/call":
+                return self._appjson(raven_run.app_call(body.get("token"), body.get("op"), body.get("args") or {}))
             # -------------------------------------------------------------------
 
             return self._send(404, {"error": "not found"})

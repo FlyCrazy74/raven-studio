@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Hello RAVEN</title>
+<style>body{font:14px/1.5 -apple-system,Segoe UI,Arial;background:#0d1117;color:#e6edf3;margin:0;padding:18px}
+h1{font-size:18px}.g{background:#0b0e14;border:1px solid #2c3845;border-radius:8px;padding:10px;font-family:monospace}</style></head>
+<body>
+<h1>Hello RAVEN</h1>
+<p>A signed app, running inside RAVEN, reading its own file through its <b>granted</b> capability:</p>
+<div class="g" id="out">reading via the scoped channel&hellip;</div>
+<script>
+fetch('/api/app/call',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({token:window.RAVEN_APP_TOKEN,op:'fs_read',args:{path:'greeting.txt'}})})
+ .then(function(r){return r.json();}).then(function(r){
+   document.getElementById('out').textContent = r.ok ? r.text : ('capability denied: '+(r.error||'fs_read not granted'));
+ }).catch(function(e){document.getElementById('out').textContent='channel error: '+e;});
+</script></body></html>

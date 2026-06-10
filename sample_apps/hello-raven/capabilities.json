@@ -1,0 +1,8 @@
+{
+  "app": "raven.sample.hello",
+  "name": "Hello RAVEN",
+  "version": "1.0.0",
+  "capabilities": {
+    "fs_read": {"justification": "Read its own bundled greeting file to display it.", "paths": ["greeting.txt"]}
+  }
+}

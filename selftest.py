@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 fails = 0
 print("="*56); print("RAVEN SELF-TEST"); print("="*56)
 
-for mod in ("server", "local_llm", "llm_chat", "capabilities"):
+for mod in ("server", "local_llm", "llm_chat", "capabilities", "mcp_gate", "mcp_host", "mcp_runtime", "raven_sign", "raven_run"):
     print("\n[%s]" % mod)
     r = subprocess.run([sys.executable, str(ROOT / (mod + ".py")), "--selftest"],
                        capture_output=True, text=True)
@@ -50,6 +50,13 @@ if r.returncode != 0:
 # leg 3: route/tool behavioral check (each registered route returns sane output)
 print("\n[routes - behavioral]")
 r = subprocess.run([sys.executable, str(ROOT / "route_selftest.py")], capture_output=True, text=True)
+sys.stdout.write(r.stdout)
+if r.returncode != 0:
+    fails += 1; sys.stdout.write(r.stderr)
+
+# leg 4: management-route gate (a framed app cannot reach control routes or take a side effect)
+print("\n[gate - app-context refusal]")
+r = subprocess.run([sys.executable, str(ROOT / "gate_selftest.py")], capture_output=True, text=True)
 sys.stdout.write(r.stdout)
 if r.returncode != 0:
     fails += 1; sys.stdout.write(r.stderr)

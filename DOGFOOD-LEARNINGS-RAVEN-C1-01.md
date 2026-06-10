@@ -197,3 +197,275 @@ persisted.
 ## Boundary kept
 `createWindow()` is the **hook**; the dev tool that AUTHORS custom windows by direction stays
 the Day-2 "AI development area" (on C1+C2). Not pulled forward.
+
+---
+
+# DOGFOOD-LEARNINGS — RAVEN Contract 2 (AI gate + MCP layer)
+**Date:** 2026-06-09
+**Headline:** **DONE — host-verified (bridge id 575 keystone PASS).** A violating tool call
+gets **BLOCKED + logged**; the default is **air-gapped**; a mid-session tool change is
+**severed**. RAVEN is now the gated runtime where an AI's only hands are MCP tools, every
+call passes the policy gate, and every decision is audited.
+
+## What was built
+- **Official MCP Python SDK (mcp 1.27.2) bundled OFFLINE** into wheels/ + libs/ for the
+  embeddable python 3.14/win — incl. compiled pydantic_core/cffi/rpds_py (cp314 win wheels)
+  + **pywin32** (mcp's Windows stdio needs pywintypes). Setup (`mcp_setup.py`): add libs +
+  pywin32 win32 / win32/lib / Pythonwin to sys.path + `os.add_dll_directory(pywin32_system32)`
+  before importing mcp.
+- **`mcp_host.py`** — RAVEN as MCP host: spawns a local stdio server via the SDK (no
+  hand-rolled JSON-RPC), lists/calls tools (per-call connect re-lists each call = rug-pull input).
+- **`raven_mcp_server.py`** — a local MCP server (FastMCP, stdio): echo / fs_list / fs_read /
+  fs_write (scoped to a workdir) / web_fetch. 'Dumb' about policy; the host enforces.
+- **`mcp_gate.py`** — the POLICY GATE: re-validate(rug-pull) -> enabled? -> capability(C1) ->
+  schema(strict) -> scope(path/SSRF/egress) -> approval(state-changing). allow/deny+reason;
+  fail-soft; enforce vs audit-only; whitelisted audit log.
+- **`mcp_runtime.py`** — ties gate <-> host <-> C1 grants; 8 `/api/mcp/*` routes + the
+  **MCP tools & gate** GUI window (createWindow chassis from the GUI foundation).
+
+## Run-it (host, bundled python, via the bridge)
+- id 571/572: MCP host listed the local server's tools + called echo over real stdio.
+- id 573: full self-test **ALL GREEN** — modules (incl mcp_gate 17 / mcp_host 3) + page-JS
+  parse + real-Chromium UI (now **5 windows** incl MCP) + route checker (**22 routes** incl /api/mcp/*).
+- id 575 **THE KEYSTONE** (real server + gate end-to-end), all true: echo allowed + EXECUTED
+  (file actually written via MCP); deny no-capability; deny no-approval; deny out-of-scope
+  path; deny bad schema; web_fetch **air-gapped** (off by default); **SSRF** localhost blocked;
+  empty-egress blocked; **RUG-PULL severed**; disable takes effect; 11 decisions logged.
+
+## Model tool-calling
+Per the stop rule, the hard requirement is the **deterministic gate path** (proven). Routing
+the local model's own tool calls through the gate is the demonstrable-but-model-dependent
+layer on top; the gate + audit don't depend on it.
+
+## Learnings
+- Offline-bundling the SDK for the embeddable python 3.14/win is feasible — all compiled deps
+  have cp314 win wheels; mcp's Windows stdio needs pywin32 + the sys.path/DLL setup.
+- The embeddable-python `._pth` sys.path gotcha bit a NEW module (`mcp_runtime`) under the
+  bundled python's `--selftest` -> `ModuleNotFoundError: mcp_gate`. Same fix as server.py:
+  `sys.path.insert(0, <dir>)`. Any sibling-importing module run directly under the bundled
+  python needs it.
+- Per-call stdio connect (vs a persistent async session) keeps the host simple AND re-lists
+  tools each call, doubling as rug-pull re-validation.
+
+## Honest scope
+Behavioral / tool-layer containment — real for an AI that goes through RAVEN's MCP+gate;
+NOT OS-proof (a local stdio server runs as a child with RAVEN's privileges; Phase-2
+AppContainer). Stated in-product (mcp_gate docstring + the MCP window).
+
+## Status
+**Contract 2 DONE, host-verified (id 575 keystone PASS).** Awaiting Tim's review + hand-commit.
+Do not start the Day-2 agent loop.
+
+---
+
+# DOGFOOD-LEARNINGS — RAVEN Contract 3 (sign, publish & declare)
+**Date:** 2026-06-09
+**Headline:** **DONE — host-verified (bridge id 578 keystone PASS).** A tampered or altered
+bundle is **REJECTED**, an unknown signer is **flagged**, and risk is **COMPUTED** from
+capabilities (network can't be Green). Signature = authorship + integrity, not safety — a
+signed Red app is still Red.
+
+## What was built (the PRODUCE side; C4 is the consume/run side)
+- **`raven_sign.py`** — Ed25519 identity (bundled `cryptography`) → **did:key** (base58btc
+  multicodec 0xed01; pure-python encoder); private key in a gitignored keyfile
+  (`raven_signing_key.pem`), never in a bundle/manifest. **Deterministic pack** (sorted
+  entries + fixed 1980 timestamp + ZIP_STORED → identical bytes/hash twice). **Signed
+  manifest** sidecar (app id/name/version + content_hash + capabilities+justifications +
+  signer pub + did + Ed25519 sig over the canonical body). **verify** (sig valid + hash
+  matches + unknown-signer flag + surfaces computed risk). **Computed risk** green/yellow/red
+  derived from caps.
+- Sample apps: hello-raven (fs_read scoped → **Green**) + hello-net (open network → **Red**).
+- **Forkable registry**: `registry/index.json` + per-app `.zip` + `.manifest.json`; `publish`
+  adds/updates. Served over a local HTTP server; fetch → verify.
+- 6 `/api/sign/*` routes (identity/did, apps, registry, pack, publish, verify); fail-soft
+  `available:false` where cryptography's compiled binding can't load (sandbox).
+
+## Run-it (host, bundled python, via the bridge)
+- id 576: Ed25519 sign/verify + did:key proven under the bundled python.
+- id 577: full self-test **ALL GREEN** incl `raven_sign` keystone + **28 routes** (6 /api/sign).
+- id 578 **THE KEYSTONE**, all true: identity+did (private key in keyfile, never in
+  bundle/manifest); pack deterministic; publish hello-raven(Green)+hello-net(Red); fetch
+  bundle+manifest **over HTTP**; clean verify (sig+hash+risk+did); **TAMPER** a byte →
+  REJECTED; **ALTER** a declared capability → signature FAILS; **UNKNOWN** signer flagged;
+  computed risk honest.
+
+## Learnings
+- The bundled `cryptography`'s pure-python shell imports in the sandbox but its compiled Rust
+  binding (win) does NOT load on linux → `available()` must probe the actual Ed25519 primitive,
+  not just `import cryptography`, to skip correctly offline.
+- Deterministic zip = ZIP_STORED + sorted entries + fixed (1980) date_time + fixed
+  external_attr → byte-identical archives (hash over the bytes). No new wheel — cryptography
+  came with C2's MCP deps.
+- did:key (ed25519) = `did:key:z` + base58btc(0xed01 ‖ 32-byte pubkey) → always starts `z6Mk`.
+  base58 is an encoding (implemented here), not crypto.
+
+## Simplified per the stop rule
+The optional "Sign & Publish" GUI window was **deferred** (a window can come in cleanup) —
+the module + 6 routes + host keystone are the requirement, all proven. The registry is a
+local dir + JSON index, forkable as plain files.
+
+## Status
+**Contract 3 DONE, host-verified (id 578 keystone PASS).** Awaiting Tim's review + hand-commit.
+Do NOT start Contract 4 (the grant-UI + run side).
+
+---
+
+## DOGFOOD-LEARNINGS-RAVEN-C4A — Verify → Grant → Run (consume side, part 1/2)
+Host-verified ALL GREEN on Tim's machine (bridge id **579**, verdict PASS): the C4-A keystone (`raven_run.py --selftest`, real Ed25519) = **13/13**, and the full suite = **33 routes, 0 skipped, RESULT: ALL GREEN** (modules + page-JS parse + real-Chromium UI incl. the new install window + route checker).
+
+### What C4-A added (the recipient path up to & including launch)
+`raven_run.py` — the consume side. Flow: **fetch → verify → off-by-default checkboxes → grant → run isolated**.
+- **Install is verify-gated, and it REUSES C3.** `install()` calls `raven_sign.read_published()` then `raven_sign.verify(...)` — no signature/hash logic re-implemented. `verify.ok==False` → **refuse** (`refused:True`, reason surfaced). Unknown signer (`known_signer==False`) → **`needs_confirm`**, never silently installed; installs only when called again with `confirm_unknown=True`.
+- **Unpack is traversal-safe.** `_unpack()` resolves every archive member against the app dir via `os.path.commonpath` and drops anything that escapes (proven: a `../evil.txt` member is refused while `ok.txt` lands).
+- **Grants are OFF by default.** Install writes the trust entry to `apps/installed.json` but deliberately sets **nothing** in C1's grant store. The grant UI is explicit checkboxes (each capability unchecked, with the developer's justification + the computed risk color); ticking calls `/api/run/grant` → C1 `GrantStore.set_grant(appid, cap, True)`.
+- **Scoped capability surface = C1 `AppCapabilities`** bound to the app's manifest + its grants + `apps/<id>/` as root. The gated APIs honor exactly its grants: an **ungranted** call returns `capability_not_granted`; a `../` path returns `capability_scope_denied`.
+
+### The isolation mechanism chosen (Phase-1, API-layer — honest boundary)
+- **Launch is isolated from RAVEN's control DOM.** `launch()` mints `secrets.token_urlsafe(16)` → `{token, url:"/app/<token>/index.html"}`. The GUI opens that URL in a **sandboxed `<iframe sandbox="allow-scripts allow-forms">`** inside a RAVEN window. No `allow-same-origin` → the framed app gets an **opaque origin** and cannot script RAVEN's page (can't read RAVEN's DOM, can't reach RAVEN's `window`).
+- **Per-app scoped channel.** The app reaches its capabilities ONLY through `POST /api/app/call {token, op, args}`. Server resolves token → app id → that app's `AppCapabilities`. Because the iframe is opaque-origin, the channel needs CORS — `_appjson()` sets `Access-Control-Allow-Origin: *` and `do_OPTIONS` answers the preflight. The token is injected per-serve: `GET /app/<token>/<file>` reads from `apps/<id>/` (traversal-checked) and, for HTML, injects `<script>window.RAVEN_APP_TOKEN=...</script>` before `</head>`. The sample app (`hello-raven/index.html`) was rewritten to fetch its greeting through this channel — so the running app demonstrably uses its **granted** capability and nothing else.
+- **Honesty, stated in-product.** The install window and the launched-app window both say: *API-layer scoping, not OS isolation (Phase 2); a signed Red app is still Red.* `hello-net` shows **Red** in the grant UI under its `network` justification.
+
+### Keystone results (broke it on purpose — host, real ed25519)
+- **TAMPERED bundle → refuses to install/run.** Flipped a byte in the published `.zip`; `verify` fails the content hash; `install()` returns `refused:True`. (Restored the byte after.)
+- **UNKNOWN signer → confirm-gated.** Re-signed `hello-raven` with a throwaway key, re-published; `install()` returns `needs_confirm` and only proceeds after explicit `confirm_unknown=True`. (Registry restored to the known signer after.)
+- **Granted app can't exceed its grant.** With `fs_read` ungranted → `capability_not_granted`; after granting `fs_read` → reads `greeting.txt` within its sandbox; a `../../grants.json` attempt → denied.
+- **Off-by-default proven in the REAL browser.** `ui_selftest` opens the new "Install & run apps" window from the tray, installs a listed app, and asserts every rendered capability checkbox is unchecked: `install_win=True install_detail=True caps_off_by_default=True`. Tray now `=6` windows; chat/createWindow/drag/minimize/persist still green.
+
+### New routes (all pass the route checker)
+`GET /api/run/installed`, `POST /api/run/install | /api/run/grant | /api/run/launch`, `POST /api/app/call` (CORS), `GET /app/<token>/*` (isolated serve + token injection), `OPTIONS` (preflight). Route checker: 33/33.
+
+### What was SIMPLIFIED — for C4-B to harden (flagged per the stop rule)
+- **The can't-escape PROOF is not built.** C4-A builds the isolated launch + scoped channel and shows ungranted/`../` denials, but the adversarial "app tries to reach management routes / escape its dir and provably cannot" suite is **C4-B**.
+- **The per-app token is a routing handle, NOT a control-auth boundary.** It maps token→app for scoping; it does **not yet** gate the app away from RAVEN's `/api/*` management routes (a framed app could `fetch('/api/run/launch')` cross-origin today). Locking the app to ONLY `/api/app/call` (origin/referer/token-scoped route allowlist) is **C4-B**.
+- **No graceful degradation, no revoke/uninstall, no persisted token lifecycle** (tokens are in-memory per launch) — all **C4-B**.
+- **Isolation is API/origin-layer, not OS.** Same bundled Chromium process; OS containment (AppContainer/Wasm) is **Phase 2**.
+
+### Environment notes (consistent with C1–C3)
+- Authored every file via heredoc + AST/null/UTF-8 scan; verified host-side through the bridge (cleared `__pycache__` first). The one `Edit`-tool change (ui_selftest) was scanned clean before the host run.
+- `raven_run.available()` delegates to `raven_sign.available()` (probes the real Ed25519 primitive), so the crypto keystone **skips** in the sandbox and **runs** under the bundled python — exactly as intended.
+
+---
+
+## DOGFOOD-LEARNINGS-RAVEN-C4B — Containment → Degrade → Revoke (consume side, part 2/2)
+Host-verified ALL GREEN on Tim's machine (bridge id **581**, verdict PASS): the management-route gate (`gate_selftest.py`) = **12/12**; the run keystone (`raven_run.py --selftest`, real Ed25519 + C4-B) = **21/21**; the full suite = **ALL GREEN** — 35 routes, real-Chromium UI incl. the can't-escape keystone + the trust-list window, the gate leg, and no regressions. (First host run id 580 was PASS on gate+keystone but caught a *test-logic* false-negative in the trust-list UI check; fixed and re-verified at 581.)
+
+### The exact management-route gating mechanism (the crux)
+A running app reaches RAVEN through **exactly one** route — `POST /api/app/call`. Every other `/api/*` route (`/api/run/*`, `/api/cap/*`, `/api/sign/*`, `/api/mcp/*`, `/api/ui_state`, `/api/ping|version|hello|detect|echo|chat`) is refused, **server-side at execution time**, for any request that arrives in an app context. Implemented in `server.py`:
+- `_is_app_context()` = `Sec-Fetch-Site == "cross-site"` **OR** `Origin == "null"`.
+- `_guard_management(p)` runs as the **first statement** of both `do_GET` and `do_POST`: if `p` starts with `/api/`, is not `/api/app/call`, and the request is app-context → respond **403 `app_context_forbidden`** and return *before any handler runs*.
+**Why these signals are unforgeable by the framed app:** C4-A launches the app in `<iframe sandbox="allow-scripts allow-forms">` with **no `allow-same-origin`**, so the document is an **opaque origin**. The bundled Chromium therefore stamps every request it makes with `Sec-Fetch-Site: cross-site` and `Origin: null`, and `Sec-Fetch-*`/`Origin` are **forbidden header names** — page JavaScript cannot set or override them. RAVEN's own control UI is same-origin, so its requests carry `Sec-Fetch-Site: same-origin` and a real `Origin`, and pass through unchanged.
+
+### Side-effect, not just status (the part that's easy to get wrong)
+CORS only hides a *response*; a `fetch(url,{mode:'no-cors'})` POST still *executes the write*. So the gate denies the **action**, and both proofs check the **side effect**, not the status code:
+- **Deterministic** (`gate_selftest.py`, no browser): baseline same-origin POST sets the demo `network` grant; then an `Origin: null` POST to `/api/cap/grant` returns 403 **and a read-back confirms the grant is still OFF**; a `Sec-Fetch-Site: cross-site` POST likewise 403; `/api/run/launch|grant`, `/api/sign/identity`, `/api/mcp/status`, `/api/ui_state` all 403 from app-context; `/api/app/call` is the **only** route that accepts cross-site (still token-checked → `invalid_app_token`); same-origin control routes still 200.
+- **Real browser** (`ui_selftest.py`, the threat model): a genuine `sandbox="allow-scripts"` opaque-origin iframe fires a CSRF-shaped `no-cors` POST at `/api/cap/grant`; the control UI then reads `/api/cap/grants` and confirms **`network` was never set** (`attack_fired=True, sideeffect_blocked=True`). The browser logs an expected `403 (Forbidden)` for the blocked request — that console line is the gate firing, not a failure.
+
+### Token = control-auth boundary + its invalidation lifecycle
+The per-launch token (`secrets.token_urlsafe`) maps token→app id; `app_call` resolves token→app and runs that app's C1 `AppCapabilities`, so a token structurally acts only as its own app (another app's token can't touch a different app's dir/grants). Invalidation:
+- **uninstall** (`raven_run.uninstall`) removes `apps/<id>/`, calls new `GrantStore.clear_app` (grants **gone** from `grants.json`, not just False), drops the trust entry, and **pops every token** for that app → a stale call returns `invalid_app_token`.
+- **app-window close** → `close_token(token)` (wired to a per-app **Stop app** button in the launched window; the window manager only minimizes, so this is the "where feasible" hook).
+- **revoke** is deliberately **NOT** a token kill: revoking a capability flips its grant off, and because `app_call` rebuilds `AppCapabilities` from the store each call, the **next** call for that cap is denied immediately on the **same token, no relaunch** — which is exactly what graceful degradation needs. (Interpretation note for Tim: rule 4 says "invalidate tokens on revoke"; the binding acceptance test 3 wants "next call for it denied, no relaunch," so revoke invalidates the *capability authority* immediately while the session token survives. Full session-kill happens on uninstall + Stop. Flag if you intended revoke to kill the whole session.)
+
+### Graceful degradation (proven)
+`hello-net` (Red, declares `network`) runs with `network` **denied** → its `net_fetch` returns C1's clean `capability_not_granted` and the app keeps running (its UI shows "network feature unavailable… not a crash"); grant `network` → the feature works. A denied capability never raises into the app and never crashes RAVEN.
+
+### Revocable / uninstallable trust list (GUI)
+New **"Installed apps"** `createWindow` window: lists each installed app + its risk color + per-capability state with a **Revoke** button (granted caps) and an **Uninstall** button. Revoke → `/api/run/grant {granted:false}` (immediate). Uninstall → `/api/run/uninstall` (removes files+grants+sandbox+tokens). Passes the window-aware UI click-through (opened from the tray; `trust_win=True, uninstall_ui=True`). Tray is now 7 windows.
+
+### Machine hygiene + honest boundary (in-product)
+Server stays bound to `127.0.0.1` (C1). The trust window and launched-app window state plainly: enforcement is **browser/origin-layer** — real against a framed app in RAVEN's Chromium (it can't forge `Sec-Fetch-Site`) — and a **native process** that talks to `127.0.0.1` directly *can* send any headers and is **not contained until Phase 2 (Windows AppContainer)**. A signed Red app is still Red.
+
+### Simplifications / what's deferred (per the stop rule)
+- **Native-process bypass is out of scope by design** — the gate is honest Phase-1 browser/origin enforcement; OS-enforced isolation (AppContainer/Wasm) is Phase 2.
+- **Automatic on-OS-window-close token invalidation** isn't wired (the ported window manager minimizes rather than destroys); token kill is on uninstall (automatic) + an explicit per-app **Stop app** control. Flagged if Tim wants a true destroy-with-close.
+- The **revoke-vs-session-kill** interpretation above is flagged for Tim's confirmation.
+
+### Environment notes
+- The file-tool/mount corruption bit again: an `Edit` to `ui_selftest.py` truncated the file mid-write (line 168). Re-authored the whole file via **bash heredoc** (clean) per the standing rule — Edit is unsafe on this mount for non-trivial inserts; heredoc + AST/null scan + host verify is the reliable path.
+- New permanent regression leg: `gate_selftest.py` (4th "verify-don't-trust" leg) so the gate can never silently regress. `apps/` already gitignored (C4-A); no new secrets.
+
+---
+
+# DOGFOOD-LEARNINGS — RAVEN Contract 5 (C5)
+**Date:** 2026-06-10
+**Subject:** Desktop-slim / fetch-on-first-run with hash-pinned components ("build fat, ship thin").
+**Headline:** **DONE — host-side ALL GREEN through the bridge (ids 584–590).** Slim downloads at
+**22.0 MB** vs the **1011.5 MB** fat build (**97.82% smaller**), fetches Chromium + Playwright + libs
+on first run over **HTTPS**, **verifies every archive against a pinned SHA-256 before activation**, and
+ends **byte-equivalent** to fat — proven by running the slim build's **full 5-leg green-bar on the
+FETCHED runtime**. Fat build unharmed. C5 changes DISTRIBUTION, not enforcement.
+
+## 0. What shipped
+- **`raven_components.py`** — the split + the trust root. Deterministic archive (sorted entries, fixed
+  1980 ts, DEFLATE-6) + SHA-256; `components.json` schema (name/version/sha256/size/archive/urls/
+  unpack_target) with unsafe-path rejection; `--selftest`.
+- **`pack_slim.py`** — sibling to `raven_sign.py`. Assembles `slim/` (core only) + `components/`
+  (pinned archives) + baked `components.json` + fetch-aware launchers. Re-runnable → identical hashes.
+- **`raven_fetch.py`** — first-run fetcher: download (HTTPS, ordered URLs) → **verify size+sha BEFORE
+  activation** → activate (extract to staging → move into place → write `.done` marker LAST) →
+  **resumable** (re-fetch incomplete from zero, never half-activate). Honest failures. Visible progress.
+  **Pure stdlib** (urllib/hashlib/zipfile) — runs under `python-embed` with no extra deps.
+- **Slim launchers** (`START_HERE.vbs`/`.bat`, emitted by pack_slim): first run = **visible** fetch then
+  launch; steady state = **hidden** launch. In-product honesty line: *"Fetched components are
+  hash-verified against the build manifest."* The API-layer-enforcement note is preserved.
+
+## 1. The split — and a mid-course correction worth recording
+- **FETCHED = {`libs`, `.browsers`, `.venv`}; CORE keeps `python-embed` + all code.**
+- **Why `python-embed` stays in core:** fetching the interpreter is a **bootstrap problem** — you need a
+  Python to *run* the fetcher. Stop-rule-blessed ("ship with that component bundled, document why").
+- **Correction caught while dogfooding:** I first kept `libs` in core too → slim was **165.4 MB** (only
+  83.6% off). But `libs` (cryptography/mcp/pywin32) is needed by the **server**, not the **fetcher**
+  (stdlib-only). Moving `libs` → fetched dropped slim to **22.0 MB** (97.82%). Lesson: the core floor is
+  exactly "what the fetcher itself needs to run" = python-embed + stdlib. Everything else is fetchable.
+
+## 2. Real numbers (host, byte-sum)
+- **fat 1011.5 MB · slim 22.0 MB · fetched archives 395.8 MB** (libs 52.1 + .browsers 303.9 + .venv 39.7)
+  · unpacked ~833 MB. Reduction **97.82%**.
+- Fetch+verify+unpack of all 3 over **localhost HTTPS: ~6.5 s.** **CAVEAT:** loopback, not WAN — real
+  first-run ≈ 396 MB ÷ user bandwidth + unpack. Pack (DEFLATE ~833 MB): ~25–40 s.
+
+## 3. Acceptance — RUN IT, host-side via bridge (ids 584–590)
+- **(a)** slim ≪ fat; fetch→verify→activate; **visible progress first-run only** (2nd run no-op).
+- **(b)** post-fetch slim **green-bar ALL GREEN offline** — 5 legs incl. **real Chromium via the FETCHED
+  `.browsers`** + chat via LM Studio. **Byte-equivalence:** re-pack(libs)==pin, re-pack(.venv)==pin,
+  .browsers 25-file sample identical to fat.
+- **(c) KEYSTONE — tamper over REAL HTTPS:** corrupt served archive → `verify_failed`, **names** the
+  component, **deletes** it, **refuses** activation, **recovers** on a good retry.
+- **(d)** interrupt (mid-download drop, `RAVEN_FETCH_FAIL_AFTER_BYTES`) → **no half-activation** → clean
+  re-fetch.
+- **(e)** no-network (dead host) → honest one-time-download message + clean exit → recovers w/ network.
+- **(f)** fat unharmed: offline signing green + the full **fat green-bar ALL GREEN (id 583)**.
+- **Dogfood:** full first-run on a **path WITH SPACES** (`…\c5 spaced dist\RAVEN slim build`) (id 590).
+
+## 4. Honest boundaries (in-product + here)
+- **C5 changes DISTRIBUTION, not enforcement.** API-layer-enforcement note stays; Phase-2 OS isolation
+  unchanged. Hash-pin proves **INTEGRITY** (the exact bytes the manifest names), **NOT safety**.
+- **The trust root (`components.json`) ships INSIDE the slim core — it is NOT fetched.** So the pinned
+  hashes travel with the build; TLS only needs to deliver bytes that match a hash you already trust. A
+  MITM on the URL can't pass off different bytes (hash mismatch → refused).
+- **TLS** is delegated to urllib/platform CA verification in production; the dogfood used a **pinned
+  self-signed CA** via `RAVEN_FETCH_CAFILE` (also a real feature — enterprise CA pinning).
+
+## 5. Learnings / carry-forward
+- **`components.json` is UNSIGNED.** It integrity-binds manifest→bytes, but nothing binds AUTHOR→manifest.
+  Signing it with the C2 `did:key` (cheap — reuse `raven_sign`) would make the slim trust root
+  tamper-evident and close the "swap archive AND its pinned hash at the source" gap. **STRONG recommend
+  folding manifest-signing into C7 (sealing).**
+- **Resumability = re-fetch incomplete from zero** (no byte-range resume). Stop-rule-blessed; fine for
+  first-run-only. A real download-manager (ranges/mirrors) is out of scope and unneeded.
+- **Real component URLs are a placeholder** (`https://REPLACE-ME.example/…`). Tim must set the real HTTPS
+  host in `pack_slim.DEFAULT_BASE_URL` before distribution. Mirrors = add URLs to the ordered list.
+- **Disk:** pack+fetch is transient-disk-heavy (~2–3 GB during build/test). The spaced-path dogfood
+  self-cleaned; `auto_workspace\raven_c1\c5_dist\` (~1.2 GB working slim + archives) left for inspection —
+  safe to delete.
+- **iOS/PWA (M3, far):** nothing material; fetch-on-first-run is desktop-shaped (a PWA would fetch via
+  service-worker/cache — a different mechanism). Note-only.
+
+## 6. Bridge ids
+584 phase1 (modules + fat spot-check + real-HTTPS keystones) · 585/586/587 phase2 (pack; the libs→fetched
+correction; version-label cleanup) · 588 phase3 (real HTTPS fetch + equivalence) · 589 phase4 (slim
+green-bar, 5 legs) · 590 phase5 (spaced-path first-run). **Next: 591.**
+
+## 7. One-line C6 sequencing
+C6 (DPAPI at-rest) is independent of C5's distribution change and ready to proceed once C5 is committed;
+the `components.json`-signing idea is **C7 (sealing)** territory, so the **C6 → C7** order stands.

@@ -79,3 +79,21 @@ CPython embeddable 3.14.
 RAVEN's own code is pure Python standard library and adds no other third-party
 runtime dependencies. The notices above are reproduced in good faith; the
 authoritative texts are the bundled originals cited per component.
+
+-----------------------------------------------------------------------------
+5) Model Context Protocol Python SDK + dependencies  (Contract 2; in libs/ and wheels/)
+   The official MCP SDK and its dependencies, bundled (cp314/win_amd64 + pure-python
+   wheels) so RAVEN's MCP layer runs offline. Full license texts ship in each package's
+   .dist-info directory under libs/.
+   - mcp 1.27.2 .......................... MIT License (Anthropic, PBC)
+   - pydantic 2.x / pydantic-core ........ MIT License
+   - anyio, sniffio, httpx-sse, click .... MIT License
+   - httpx, httpcore, h11, starlette,
+     uvicorn, idna, certifi ............. BSD-3-Clause
+   - jsonschema, attrs, referencing,
+     rpds-py, annotated-types ........... MIT License
+   - typing-extensions, typing-inspection,
+     python-dotenv, exceptiongroup ...... MIT / PSF
+   - pywin32 312 ......................... PSF-style (Python for Windows Extensions;
+                                           provides pywintypes for mcp's Windows stdio)
+   - cffi, pycparser, cryptography ....... MIT / Apache-2.0/BSD (per package)

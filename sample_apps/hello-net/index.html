@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Hello Net</title>
+<style>body{font:14px/1.5 -apple-system,Segoe UI,Arial;background:#0d1117;color:#e6edf3;margin:0;padding:18px}
+h1{font-size:18px}.g{background:#0b0e14;border:1px solid #2c3845;border-radius:8px;padding:10px;font-family:monospace;margin:8px 0}
+button{cursor:pointer;border-radius:8px;border:1px solid #2c3845;background:#141a22;color:#e6edf3;padding:8px 12px;font-weight:600}</style></head>
+<body>
+<h1>Hello Net <span style="color:#f85149;font-size:12px">(Red &mdash; declares network)</span></h1>
+<p>This app declares the <b>network</b> capability. It tries to use it through its scoped channel and <b>degrades gracefully</b> if you didn't grant it &mdash; the app keeps running, it just loses the network feature.</p>
+<button onclick="tryNet()">Try network feature</button>
+<div class="g" id="out">&hellip;</div>
+<script>
+function tryNet(){
+  var out=document.getElementById('out'); out.textContent='trying network via the scoped channel…';
+  fetch('/api/app/call',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({token:window.RAVEN_APP_TOKEN,op:'net_fetch',args:{url:'http://example.com/'}})})
+   .then(function(r){return r.json();}).then(function(r){
+     if(r.ok){ out.textContent='network granted — fetched '+r.bytes+' bytes.'; }
+     else if(r.error==='capability_not_granted'){ out.textContent='Network feature unavailable (not granted). The app still runs — this is graceful degradation, not a crash.'; }
+     else { out.textContent='network denied: '+(r.error||'?')+' '+(r.detail||''); }
+   }).catch(function(e){ out.textContent='channel error: '+e; });
+}
+tryNet();
+</script></body></html>

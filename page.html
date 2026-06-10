@@ -139,6 +139,37 @@ button.primary:hover{background:#2f74e8}
       <div class="out" id="capOut">no calls yet</div>
     </div>
 
+    <div class="card" id="mcpCard">
+      <h2>MCP tools &amp; gate <span class="tag" id="mcpMode">air-gapped</span></h2>
+      <div class="note">The AI's only hands are MCP tools &mdash; every call is gated (enabled &rarr; capability &rarr; scope+schema &rarr; approval) and logged. Network is OFF by default. Tool-layer containment, not OS-isolation.</div>
+      <div id="mcpTools"><span class="hint">loading&hellip;</span></div>
+      <div class="row" style="margin-top:8px">
+        <label style="margin:0;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="mcpNet" style="width:auto" onchange="mcpGrantNet(this.checked)"> grant network</label>
+        <button onclick="mcpRefresh()">Refresh</button>
+      </div>
+      <label style="margin-top:10px">Try a gated call</label>
+      <div class="row"><input id="mcpTool" value="echo" style="flex:0 0 100px"><input id="mcpArgs" value='{"text":"hi"}'></div>
+      <div class="row" style="margin-top:6px"><label style="margin:0;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="mcpApprove" style="width:auto"> approve</label><button class="primary" onclick="mcpCall()">Call through gate</button></div>
+      <div class="out" id="mcpOut">no calls yet</div>
+      <label style="margin-top:10px">Recent gate decisions</label>
+      <div class="out" id="mcpAudit" style="max-height:120px">&mdash;</div>
+    </div>
+
+    <div class="card" id="installCard">
+      <h2>Install &amp; run apps <span class="tag">verify &rarr; grant &rarr; run</span></h2>
+      <div class="note">Fetch a published app, <b>verify</b> who signed it + that it wasn't tampered, <b>grant</b> capabilities (OFF by default), then <b>run</b> it in an isolated window. A signed Red app is still Red &mdash; signature is authorship, not safety.</div>
+      <div id="instList"><span class="hint">loading registry&hellip;</span></div>
+      <div id="instDetail" style="display:none;margin-top:10px"></div>
+    </div>
+
+    <div class="card" id="trustCard">
+      <h2>Installed apps <span class="tag">trust list &middot; revoke / uninstall</span></h2>
+      <div class="note">Revoke a capability &rarr; the app's next call for it is denied immediately (no relaunch). Uninstall &rarr; removes the app's files, grants, sandbox, and tokens. Enforcement is <b>browser/origin-layer</b> &mdash; real against a framed app in RAVEN's Chromium (it can't forge the browser's <span class="mono">Sec-Fetch-Site</span>); a native process bypassing the browser is Phase-2 OS isolation. A signed Red app is still Red.</div>
+      <div id="trustList"><span class="hint">loading&hellip;</span></div>
+    </div>
+
+
+
   </div>
 </div>
 
@@ -190,6 +221,100 @@ function capRead(){
   api('/api/cap/fs_read','POST',{path:'out/note.txt'}).then(function(r){
     el('capOut').textContent='fs_read → '+JSON.stringify(r);});
 }
+
+function mcpRefresh(){
+  api('/api/mcp/status').then(function(s){
+    var net = s.tools && s.tools.web_fetch && s.tools.web_fetch.enabled;
+    if(el('mcpMode')) el('mcpMode').textContent = !s.enforce ? 'audit-only' : (net ? 'network ENABLED' : 'air-gapped');
+    if(el('mcpNet')) el('mcpNet').checked = !!(s.grants && s.grants.network);
+  }).catch(function(){});
+  api('/api/mcp/tools').then(function(r){
+    if(!el('mcpTools'))return;
+    if(!r.available){ el('mcpTools').innerHTML='<span class="hint">MCP host runs in the bundled app (launch RAVEN).</span>'; return; }
+    el('mcpTools').innerHTML = (r.tools||[]).map(function(t){
+      return '<div class="row" style="justify-content:space-between"><span class="mono">'+esc(t.name)+(t.network?' <span class="hint" style="color:#e3a008">net</span>':'')+(t.state_changing?' <span class="hint">write</span>':'')+'</span><input type="checkbox" '+(t.enabled?'checked':'')+' style="width:auto" onchange="mcpToggle(\''+t.name+'\',this.checked)"></div>';
+    }).join('');
+  }).catch(function(){});
+  mcpRenderAudit();
+}
+function mcpToggle(tool,on){ api('/api/mcp/enable','POST',{tool:tool,enabled:on}).then(function(){mcpRefresh();}); }
+function mcpGrantNet(on){ api('/api/mcp/grant','POST',{capability:'network',granted:on}).then(function(){mcpRefresh();}); }
+function mcpCall(){
+  var args={}; try{args=JSON.parse(el('mcpArgs').value||'{}');}catch(e){ el('mcpOut').textContent='bad JSON in args'; return; }
+  api('/api/mcp/call','POST',{tool:(el('mcpTool').value||'').trim(),args:args,approved:el('mcpApprove').checked}).then(function(r){
+    el('mcpOut').textContent=(r.decision||(r.available===false?'unavailable':'?')).toUpperCase()+(r.reason?(' — '+r.reason):'')+(r.result?('\n'+JSON.stringify(r.result)):'');
+    mcpRenderAudit();
+  });
+}
+function mcpRenderAudit(){
+  api('/api/mcp/audit').then(function(r){
+    if(!el('mcpAudit'))return;
+    var a=(r.audit||[]).slice(-8).reverse();
+    el('mcpAudit').innerHTML = a.length ? a.map(function(e){
+      var c=e.decision==='allow'?'#3fb950':'#f85149';
+      return '<div><span style="color:'+c+'">'+esc(e.decision)+'</span> <span class="mono">'+esc(e.tool)+'</span> &mdash; '+esc(e.reason)+'</div>';
+    }).join('') : '&mdash;';
+  }).catch(function(){});
+}
+
+var RISK_COLORS = {green: '#3fb950', yellow: '#e3a008', red: '#f85149'};
+function instRefresh(){
+  api('/api/sign/registry').then(function(r){
+    if(!el('instList'))return;
+    var keys = (r && r.apps) ? Object.keys(r.apps) : [];
+    if(!keys.length){ el('instList').innerHTML = '<span class="hint">No published apps yet (publish one first).</span>'; return; }
+    el('instList').innerHTML = keys.map(function(k){ var a = r.apps[k]; var c = RISK_COLORS[a.risk] || '#9aa7b4';
+      return '<div class="row" style="justify-content:space-between"><span><b>' + esc(a.name || a.app) + '</b> <span class="hint" style="display:inline;color:' + c + '">' + esc(a.risk) + '</span></span><button onclick="instInstall(\'' + esc(a.app) + '\',false)">Install</button></div>';
+    }).join('');
+  }).catch(function(){ if(el('instList')) el('instList').innerHTML = '<span class="hint">registry unavailable</span>'; });
+}
+function instInstall(appid, confirm){
+  api('/api/run/install', 'POST', {app: appid, confirm_unknown: !!confirm}).then(function(r){ instDetail(appid, r); });
+}
+function instDetail(appid, r){
+  var d = el('instDetail'); if(!d) return; d.style.display = 'block';
+  if(r.available === false){ d.innerHTML = '<div class="note">Install runs in the bundled app (launch RAVEN).</div>'; return; }
+  if(r.refused){ d.innerHTML = '<div class="note" style="color:#ff8784"><b>REFUSED.</b> ' + esc(r.reason) + '</div>'; return; }
+  if(r.needs_confirm){ d.innerHTML = '<div class="note" style="color:#e3a008"><b>Unknown signer.</b> ' + esc(r.reason) + '<br><span class="mono">' + esc((r.verify || {}).signer_did || '') + '</span><br><button onclick="instInstall(\'' + esc(appid) + '\',true)">I trust this signer &mdash; install anyway</button></div>'; return; }
+  if(!r.ok){ d.innerHTML = '<div class="note">' + esc(r.reason || 'install failed') + '</div>'; return; }
+  var v = r.verify || {}; var c = RISK_COLORS[r.risk] || '#9aa7b4'; var caps = r.capabilities || {};
+  var rows = Object.keys(caps).map(function(cap){ var j = (caps[cap] || {}).justification || '';
+    return '<div class="row" style="align-items:flex-start;gap:8px;margin:4px 0"><input type="checkbox" id="grant_' + esc(cap) + '" style="width:auto;margin-top:3px" onchange="instGrant(\'' + esc(appid) + '\',\'' + esc(cap) + '\',this.checked)"><div><b>' + esc(cap) + '</b> <span class="hint" style="display:inline">' + esc(j) + '</span></div></div>';
+  }).join('');
+  d.innerHTML = '<div class="note">Verified: signature ' + (v.valid_signature ? '<span style="color:#3fb950">valid</span>' : '<span style="color:#f85149">INVALID</span>') + ' &middot; hash ' + (v.hash_matches ? 'matches' : 'MISMATCH') + ' &middot; risk <span style="color:' + c + '">' + esc(r.risk) + '</span><br><span class="mono">' + esc(v.signer_did || '') + '</span></div>' +
+    '<label>Capabilities (OFF by default &mdash; tick to grant)</label>' + (rows || '<span class="hint">none declared</span>') +
+    '<div class="row" style="margin-top:10px"><button class="primary" onclick="instRun(\'' + esc(appid) + '\')">Run app (isolated)</button></div>' +
+    '<div class="hint">' + esc(v.note || '') + '</div>';
+}
+function instGrant(appid, cap, on){ api('/api/run/grant', 'POST', {app: appid, capability: cap, granted: on}); }
+function instRun(appid){
+  api('/api/run/launch', 'POST', {app: appid}).then(function(r){
+    if(!r.ok) return;
+    var wid = 'appwin_' + (r.token || '').slice(0, 10).replace(/[^a-z0-9]/gi, '');
+    createWindow({id: wid, title: 'App: ' + appid, tag: 'isolated app',
+      html: '<iframe id="appframe" src="' + esc(r.url) + '" sandbox="allow-scripts allow-forms" style="width:100%;height:240px;border:1px solid #2c3845;border-radius:8px;background:#0b0e14"></iframe>' +
+        '<div class="row" style="margin-top:8px"><button onclick="stopApp(\'' + wid + '\',\'' + r.token + '\')">Stop app</button></div>' +
+        '<div class="hint">Sandboxed iframe (opaque origin): isolated from RAVEN control UI; reaches capabilities ONLY via /api/app/call. Browser/origin-layer scoping, not OS isolation (Phase 2).</div>',
+      open: true});
+  });
+}
+function stopApp(winId, token){ api('/api/run/close', 'POST', {token: token}); if(typeof wsMinimize === 'function') wsMinimize(winId); }
+function trustRefresh(){
+  api('/api/run/installed').then(function(r){
+    if(!el('trustList')) return;
+    var apps = (r && r.installed) || [];
+    if(!apps.length){ el('trustList').innerHTML = '<span class="hint">No apps installed yet.</span>'; return; }
+    el('trustList').innerHTML = apps.map(function(a){
+      var grants = a.grants || {}; var caps = a.capabilities || {}; var c = RISK_COLORS[a.risk] || '#9aa7b4';
+      var capRows = Object.keys(caps).map(function(cap){ var on = grants[cap] === true;
+        return '<div class="row" style="justify-content:space-between;margin:3px 0"><span class="mono">' + esc(cap) + ' ' + (on ? '<span style="color:#3fb950">granted</span>' : '<span class="hint" style="display:inline">not granted</span>') + '</span>' + (on ? '<button onclick="trustRevoke(\'' + esc(a.app) + '\',\'' + esc(cap) + '\')">Revoke</button>' : '') + '</div>';
+      }).join('');
+      return '<div class="note" style="color:#cfe2ff"><div class="row" style="justify-content:space-between"><b>' + esc(a.name || a.app) + '</b> <span><span class="hint" style="display:inline;color:' + c + '">' + esc(a.risk || '') + '</span> <button onclick="trustUninstall(\'' + esc(a.app) + '\')">Uninstall</button></span></div>' + capRows + '</div>';
+    }).join('');
+  }).catch(function(){ if(el('trustList')) el('trustList').innerHTML = '<span class="hint">unavailable</span>'; });
+}
+function trustRevoke(appid, cap){ api('/api/run/grant', 'POST', {app: appid, capability: cap, granted: false}).then(trustRefresh); }
+function trustUninstall(appid){ api('/api/run/uninstall', 'POST', {app: appid}).then(function(){ trustRefresh(); if(typeof instRefresh === 'function') instRefresh(); }); }
 
 /* ===== window manager (ported from the One-Shotter console; generalized + createWindow) ===== */
 (function(){
@@ -317,6 +442,6 @@ function capRead(){
 })();
 
 // on load: auto-detect so the badge + chat reflect reality, and sync the capability toggles
-detect(); capRefresh();
+detect(); capRefresh(); mcpRefresh(); instRefresh(); trustRefresh();
 </script>
 </body></html>

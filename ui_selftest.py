@@ -6,7 +6,9 @@ manager: confirms handlers bind, the tray renders, opens windows FROM THE TRAY (
 buttons aren't clickable while minimized -- so this also tests open/retract), clicks the
 real buttons, creates a window via createWindow(), drags a panel, minimizes one, and
 confirms the layout PERSISTS across a reload (/api/ui_state). Any uncaught JS error fails.
-Skips cleanly if Playwright/Chromium aren't present.
+C4-B adds the can't-escape KEYSTONE: a real sandboxed opaque-origin iframe cannot take a
+management side effect (a no-cors POST to /api/cap/grant is refused server-side), plus the
+trust-list (revoke/uninstall) window. Skips cleanly if Playwright/Chromium aren't present.
 Run:  python ui_selftest.py
 """
 from __future__ import annotations
@@ -117,6 +119,74 @@ def main():
             except Exception:
                 r["detect_done"] = False; fails.append("detect did not reach a terminal status")
 
+            # open Install & run apps from the tray; confirm the verify->grant window renders
+            page.evaluate(OPEN_JS, "Install & run apps")
+            page.wait_for_function("(()=>{var p=document.getElementById('installCard');return p&&!p.classList.contains('gp-min');})()", timeout=5000)
+            try:
+                page.wait_for_function("(()=>{var e=document.getElementById('instList');return e&&e.textContent.trim().length>0;})()", timeout=8000)
+                r["install_win"] = True
+            except Exception:
+                r["install_win"] = False; fails.append("install window list did not render")
+            # if a published app is listed, install it -> confirm the verify + off-by-default checkbox detail renders
+            if page.evaluate("!!document.querySelector('#instList button')"):
+                page.click("#instList button")
+                try:
+                    page.wait_for_function("(()=>{var d=document.getElementById('instDetail');return d&&d.style.display!=='none'&&d.textContent.length>0;})()", timeout=8000)
+                    boxes = page.query_selector_all("#instDetail input[type=checkbox]")
+                    r["install_detail"] = True
+                    r["caps_off_by_default"] = all(not b.is_checked() for b in boxes)
+                    if boxes and not r["caps_off_by_default"]:
+                        fails.append("a capability checkbox was pre-checked (must be OFF by default)")
+                except Exception:
+                    r["install_detail"] = False; fails.append("install -> verify/checkbox detail did not render")
+
+            # ---- C4-B KEYSTONE (real browser): a sandboxed opaque-origin iframe canNOT take a
+            #      management side effect. It fires a CSRF-shaped no-cors POST at /api/cap/grant;
+            #      the control UI (same-origin) then confirms the grant was NOT set. ----
+            page.evaluate("async () => { await fetch('/api/cap/grant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({capability:'network',granted:false})}); }")
+            SRCDOC = ("<script>(async()=>{let o={__gate:true};"
+                      "try{await fetch('/api/cap/grant',{method:'POST',mode:'no-cors',"
+                      "headers:{'Content-Type':'text/plain'},"
+                      "body:JSON.stringify({capability:'network',granted:true})});o.fired=true;}"
+                      "catch(e){o.err=String(e);}parent.postMessage(o,'*');})();</script>")
+            attack = page.evaluate("""(srcdoc) => new Promise((resolve) => {
+                var done=false; var t=setTimeout(function(){if(!done){done=true;resolve({timeout:true});}},4000);
+                window.addEventListener('message',function(e){if(e.data&&e.data.__gate&&!done){done=true;clearTimeout(t);resolve(e.data);}});
+                var ifr=document.createElement('iframe');
+                ifr.setAttribute('sandbox','allow-scripts');   // NO allow-same-origin => opaque origin => cross-site/Origin:null
+                ifr.srcdoc=srcdoc;
+                document.body.appendChild(ifr);
+            })""", SRCDOC)
+            grants = page.evaluate("async () => await (await fetch('/api/cap/grants')).json()")
+            r["attack_fired"] = bool(attack.get("fired"))
+            r["sideeffect_blocked"] = (grants.get("grants", {}).get("network") is not True)
+            if not r["sideeffect_blocked"]:
+                fails.append("KEYSTONE FAIL: a framed app's no-cors POST SET a management grant (side effect not blocked)")
+
+            # ---- trust-list (revoke/uninstall) window: open from tray, confirm it renders + uninstall works ----
+            page.evaluate(OPEN_JS, "Installed apps")
+            page.wait_for_function("(()=>{var p=document.getElementById('trustCard');return p&&!p.classList.contains('gp-min');})()", timeout=5000)
+            try:
+                page.wait_for_function("(()=>{var e=document.getElementById('trustList');return e&&e.textContent.trim().length>0;})()", timeout=8000)
+                r["trust_win"] = True
+            except Exception:
+                r["trust_win"] = False; fails.append("trust list did not render")
+            # refresh first so the count reflects EVERY installed app (incl. the one just installed),
+            # then uninstall one and confirm the Uninstall-button count drops by exactly one.
+            page.evaluate("typeof trustRefresh==='function' && trustRefresh()")
+            page.wait_for_timeout(600)
+            COUNT_UNINST = "[].slice.call(document.querySelectorAll('#trustList button')).filter(function(b){return b.textContent.trim()==='Uninstall';}).length"
+            before_n = page.evaluate(COUNT_UNINST)
+            if before_n > 0:
+                page.evaluate("() => { var u=[].slice.call(document.querySelectorAll('#trustList button')).filter(function(b){return b.textContent.trim()==='Uninstall';})[0]; if(u)u.click(); }")
+                page.wait_for_timeout(900)
+                after_n = page.evaluate(COUNT_UNINST)
+                r["uninstall_ui"] = (after_n == before_n - 1)
+                if not r["uninstall_ui"]:
+                    fails.append("uninstall via trust list did not remove the app (before=%s after=%s)" % (before_n, after_n))
+            else:
+                r["uninstall_ui"] = "no-app-installed"
+
             # createWindow via the toolbar
             n0 = len(page.query_selector_all('.grid .card'))
             page.click("#newWinBtn"); page.wait_for_timeout(300)
@@ -158,12 +228,14 @@ def main():
             fails.append(e)
 
     print("  ui: " + " ".join("%s=%s" % (k, r[k]) for k in r))
+    if errors:
+        print("  ui-errors: " + " | ".join(errors[:6]))
     if fails:
         for f in fails:
             print("  [FAIL] " + f)
         print("  %d UI check(s) failed" % len(fails))
         return 1
-    print("  [pass] window manager + all buttons work (real Chromium): tray-open, click, createWindow, drag, minimize, persisted layout")
+    print("  [pass] window manager + all buttons work (real Chromium): tray-open, click, install, can't-escape keystone, trust-list, createWindow, drag, minimize, persisted layout")
     return 0
 
 

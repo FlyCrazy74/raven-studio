@@ -52,6 +52,9 @@ internet. **Close the window to quit.**
 | `local_llm.py` | Auto-detects a local LLM (LM Studio / Ollama / llama.cpp / vLLM). Report-only; never raises. |
 | `llm_chat.py` | Sends OpenAI-compatible chat completions to the detected/chosen model. |
 | `capabilities.py` | RAVEN's inbound **capability runtime**: manifest schema + capability-gated APIs + grant store. |
+| `mcp_host.py` / `raven_mcp_server.py` | MCP host + a local stdio MCP server (official SDK) — the AI's only hands. |
+| `mcp_gate.py` / `mcp_runtime.py` | The **policy gate** (enabled→capability→scope+schema→approval), air-gapped default, audit log. |
+| `raven_sign.py` | **Sign/publish/verify** (C3): Ed25519 identity → did:key, deterministic pack, signed manifest, computed risk, forkable registry. |
 | `selftest.py` | Runs every module's self-test **+ a page-JS parse check + a real-browser UI click-through**. |
 | `ui_selftest.py` | The real-browser button check (bundled Chromium via Playwright). |
 | `VERSION` | semantic version + build date, exposed at runtime via `/api/version`. |
@@ -87,6 +90,36 @@ layer, not the OS — see the honest-scope note above.
   fail-soft (always returns a result, never hangs or raises) — the UI offers a one-click "Use this".
 - **Chat** (`/api/chat`) sends a chat completion to the chosen/auto-detected endpoint and
   returns the reply. If the endpoint needs a token, pass `api_key` (kept in memory only).
+
+## AI gate + MCP (Contract 2 — outbound containment)
+
+When RAVEN gives the AI tools, it **contains** them: the AI's only hands are **MCP tools**
+(Model Context Protocol, the official Python SDK over stdio), and **every tool call passes a
+policy gate before it runs** — in order: enabled? → the matching C1 capability granted? →
+input valid against the tool's schema + in scope (path within the working dir; URL not
+localhost/internal)? → explicit **human approval** for state-changing ops. **Air-gapped by
+default**: no network tool is active out of the box. Tool descriptions are treated as
+**untrusted**, and a server that changes its tools mid-session is **severed** (rug-pull
+defense). Every decision — allow or deny — is written to a **whitelisted audit log** (no
+secrets). See the **MCP tools & gate** window.
+
+> **Honest scope:** this is behavioral / tool-layer containment — real for an AI that goes
+> through RAVEN's MCP + gate, but **not** OS-proof: a local stdio server runs as a child
+> process with RAVEN's privileges. OS-enforced isolation (AppContainer) is a later phase.
+
+## Sign, publish & verify (Contract 3)
+
+A developer gets an identity (**Ed25519 → `did:key`**, private key in a local gitignored
+keyfile, never transmitted), **packs** a RAVEN app (its files + C1 capability manifest, not
+the runtime) into a **deterministic** archive, **signs** a manifest over the content hash,
+and **publishes** to a forkable JSON registry served over HTTP(S). Anyone can **verify**
+authorship + integrity and read a **computed risk** (Green/Yellow/Red, *derived from the
+declared capabilities* — a manifest declaring network can't be Green) before running it.
+Tampering with the bundle or altering the manifest makes verify **reject** it; an unknown
+signer is **flagged**.
+
+> **Honest boundary:** a valid signature proves **authorship + integrity**, NOT safety. A
+> signed app with a Red risk profile is **still Red**. (The consume/grant + run side is C4.)
 
 ## Verify-don't-trust: the self-test
 

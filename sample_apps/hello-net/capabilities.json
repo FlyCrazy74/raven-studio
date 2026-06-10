@@ -1,0 +1,8 @@
+{
+  "app": "raven.sample.hellonet",
+  "name": "Hello Net",
+  "version": "1.0.0",
+  "capabilities": {
+    "network": {"justification": "Fetch the latest greeting from the web."}
+  }
+}

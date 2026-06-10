@@ -111,6 +111,13 @@ class GrantStore:
             self._data[app][k] = bool(v)
         self._save(); return self.get_grants(app)
 
+    def clear_app(self, app):
+        """Remove ALL grants for an app (used on uninstall -- the grants must be GONE,
+        not merely set False)."""
+        if app in self._data:
+            del self._data[app]; self._save()
+        return True
+
 
 # ===================== CAPABILITY-GATED APIs =====================
 class AppCapabilities:
