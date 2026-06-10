@@ -146,6 +146,19 @@ def build_slim(src_root, out_dir, base_url=DEFAULT_BASE_URL, fetched_dirs=None):
     text = json.dumps(doc, indent=2, sort_keys=True)
     (slim / RC.COMPONENTS_JSON).write_text(text, encoding="utf-8")
     (comps_out / RC.COMPONENTS_JSON).write_text(text, encoding="utf-8")
+    # C7: sign the trust root so the slim build carries AUTHORSHIP (not just integrity).
+    try:
+        import raven_sign
+        if raven_sign.available():
+            sk, raw, did = raven_sign.ensure_identity()
+            sigdoc = {"alg": "ed25519", "did": did, "signer": raw.hex(),
+                      "sig": sk.sign((slim / RC.COMPONENTS_JSON).read_bytes()).hex(),
+                      "over": "components.json bytes on disk"}
+            sigtext = json.dumps(sigdoc, indent=2)
+            (slim / "components.sig").write_text(sigtext, encoding="utf-8")
+            (comps_out / "components.sig").write_text(sigtext, encoding="utf-8")
+    except Exception:
+        pass
 
     # 4. fetch-aware slim launchers (overwrite the copied fat ones)
     (slim / "START_HERE.vbs").write_text(SLIM_VBS, encoding="utf-8")

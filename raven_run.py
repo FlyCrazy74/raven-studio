@@ -21,10 +21,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import raven_sign
 import capabilities
 import sealed_store
+import app_seal
 
 ROOT = Path(__file__).resolve().parent
 APPS_DIR = ROOT / "apps"
 TRUST_PATH = APPS_DIR / "installed.json"
+SEALKEYS_DIR = APPS_DIR / ".sealkeys"  # remembered derived keys (DPAPI-sealed), OUTSIDE any app servable dir
 GRANTS_PATH = str(ROOT / "grants.json")
 _TOKENS = {}  # per-launch app token -> app id
 
@@ -94,16 +96,55 @@ def install(appid, confirm_unknown=False):
         return {"available": True, "ok": False, "needs_confirm": True,
                 "reason": "UNKNOWN SIGNER -- review the did and confirm before installing", "verify": v}
     appdir = APPS_DIR / appid
-    _unpack(archive, appdir)
+    sealed = bool(manifest.get("sealed"))
+    if not sealed:
+        _unpack(archive, appdir)            # sealed apps unpack only AFTER the password unseals them
     t = _trust()
     t[appid] = {"app": appid, "name": manifest.get("name"), "version": manifest.get("version"),
                 "did": manifest.get("did"), "risk": v["risk"], "capabilities": manifest.get("capabilities", {}),
                 "dir": str(appdir), "installed_at": int(time.time()),
+                "sealed": sealed, "unsealed": (not sealed),
                 "unknown_signer_confirmed": bool(v["known_signer"] is False and confirm_unknown)}
     _save_trust(t)
     # grants are OFF by default: we deliberately set nothing in the grant store.
-    return {"available": True, "ok": True, "installed": t[appid], "verify": v,
-            "capabilities": manifest.get("capabilities", {}), "risk": v["risk"]}
+    res = {"available": True, "ok": True, "installed": t[appid], "verify": v,
+           "capabilities": manifest.get("capabilities", {}), "risk": v["risk"], "sealed": sealed}
+    if sealed:
+        res["needs_password"] = True
+        res["note"] = "SEALED app -- enter the developer password once to unseal its code (remembered after)."
+    return res
+
+
+def unseal(appid, password):
+    """Decrypt a sealed app's code with the developer password, unpack it, and REMEMBER the derived
+    key (sealed under DPAPI) so later launches don't prompt. Wrong password -> clean failure, NO
+    partial install."""
+    rp = raven_sign.read_published(appid)
+    if not rp:
+        return {"ok": False, "reason": "not found in registry: %r" % appid}
+    payload, manifest = rp
+    if not manifest.get("sealed"):
+        return {"ok": False, "reason": "app is not sealed"}
+    v = raven_sign.verify(payload, manifest, known_dids=known_dids())
+    if not v["ok"]:
+        return {"ok": False, "refused": True, "reason": "REFUSED -- verify failed: " + "; ".join(v["reasons"])}
+    try:
+        archive = app_seal.unseal_archive(payload, password, manifest["seal"])
+    except app_seal.SealPasswordError:
+        return {"ok": False, "error": "incorrect_seal_password",
+                "reason": "incorrect seal password -- nothing installed; try again."}
+    appdir = APPS_DIR / appid
+    _unpack(archive, appdir)
+    try:
+        SEALKEYS_DIR.mkdir(parents=True, exist_ok=True)
+        sealed_store.write_store_bytes(SEALKEYS_DIR / (appid + ".key"),
+                                       bytes.fromhex(app_seal.derive_key_hex(password, manifest["seal"])))
+    except Exception:
+        pass
+    t = _trust()
+    if appid in t:
+        t[appid]["unsealed"] = True; _save_trust(t)
+    return {"ok": True, "app": appid, "unsealed": True}
 
 
 def installed():
@@ -122,6 +163,9 @@ def launch(appid):
     t = _trust()
     if appid not in t:
         return {"ok": False, "reason": "not installed: %r" % appid}
+    if t[appid].get("sealed") and not t[appid].get("unsealed"):
+        return {"ok": False, "needs_password": True, "app": appid,
+                "reason": "SEALED app -- enter the developer password to unseal before running."}
     tok = secrets.token_urlsafe(16)
     _TOKENS[tok] = appid
     return {"ok": True, "app": appid, "token": tok, "url": "/app/%s/index.html" % tok,
@@ -138,6 +182,13 @@ def uninstall(appid):
     appdir = APPS_DIR / appid
     removed_dir = appdir.exists()
     shutil.rmtree(appdir, ignore_errors=True)
+    keyf = SEALKEYS_DIR / (appid + ".key")           # remembered seal key lives OUTSIDE appdir -> delete explicitly
+    removed_key = keyf.exists()
+    try:
+        if keyf.exists():
+            keyf.unlink()
+    except Exception:
+        pass
     gs = capabilities.GrantStore(GRANTS_PATH)
     had_grants = bool(gs.get_grants(appid))
     gs.clear_app(appid)
@@ -147,7 +198,7 @@ def uninstall(appid):
     for k in toks:
         _TOKENS.pop(k, None)
     return {"ok": True, "app": appid, "was_installed": existed,
-            "removed": {"dir": removed_dir, "grants": had_grants, "tokens": len(toks)}}
+            "removed": {"dir": removed_dir, "grants": had_grants, "tokens": len(toks), "sealkey": removed_key}}
 
 
 def close_token(token):

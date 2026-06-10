@@ -554,3 +554,87 @@ migration+grep · 600 keystones · 601 fat green-bar · 602 slim green-bar · 60
 ## 7. One-line C7 sequencing
 C7 (developer-password seal) is the second secret, independent of C6's invisible user seal; recommend C7
 also sign/seal the C5 `components.json` trust root (folds the unsigned-manifest gap in). **C6 → C7 stands.**
+
+---
+
+# DOGFOOD-LEARNINGS — RAVEN Contract 7 (C7)
+**Date:** 2026-06-10
+**Subject:** Sealing — developer-password IP seal of app code + signed component manifest. **M1 complete.**
+**Headline:** **DONE — host-verified ALL GREEN via the bridge (ids 605–614).** (1) A developer can SEAL an
+app's code with a password (scrypt + ChaCha20-Poly1305); a recipient verifies it + reads its capabilities
+WITHOUT the password, unseals with a one-time prompt (DPAPI-remembered), and runs it identically to any app
+(gate green). (2) `components.json` is now SIGNED with the developer did:key and the fetcher verifies
+authorship BEFORE trusting any pin — the fetcher-ordering trap solved with a correct pure-stdlib Ed25519
+verify. All 3 keystone cuts held; unsealed apps byte-unchanged; fat + slim green-bars ALL GREEN.
+
+## 0. The fetcher-ordering resolution (most-wanted)
+**Chosen: option (i) — a compact, CORRECT pure-stdlib Ed25519 VERIFY** (`ed25519_verify.py`, RFC 8032
+reduction, `hashlib.sha512` only). `raven_fetch` runs before `libs/` (cryptography) exists, so it can't use
+the bundled crypto; this lets it authenticate `components.json` at FETCH TIME with **no gap**.
+Cross-validated host-side against the bundled `cryptography` (valid accepts; tamper/wrong-key reject), against
+real `raven_sign` did:key signatures (id 607), and an RFC 8032 vector. Verify-only — no signing/keygen in
+stdlib. Never ships a verification that silently doesn't run.
+
+## 1. AEAD / KDF parameters + the determinism note
+- **KDF:** scrypt N=2^14 (16384), r=8, p=1, 32-byte key — memory-hard; bundled.
+- **AEAD:** ChaCha20-Poly1305 — constant-time in software (no AES-NI assumption for a portable runtime),
+  256-bit key, 96-bit random nonce, built-in auth tag ⇒ wrong password OR tampered payload → `SealPasswordError`
+  (never silent). Per-bundle random salt+nonce in the CLEARTEXT envelope; fresh key per bundle ⇒ no nonce reuse.
+- **DETERMINISM:** the C3 deterministic pack is preserved — sealing encrypts the already-deterministic archive.
+  Encryption is NOT byte-reproducible (random salt/nonce), so the sealed bytes differ each pack. Verify still
+  works because the SIGNATURE rides over the EMITTED sealed bytes (`content_hash = sha256(ciphertext)`).
+
+## 2. The seal model
+Seal covers CODE only; the manifest (name/version/capabilities/justifications/risk/DID) stays cleartext —
+can't gate what you can't read. Whole-bundle seal, one blob, signature over the sealed bytes. `install` →
+`needs_password` (not unpacked); `unseal(password)` → AEAD-decrypt → unpack into the sandbox dir → REMEMBER the
+derived key (DPAPI-sealed, at `apps/.sealkeys/<id>.key` OUTSIDE any servable app dir) → relaunch no prompt.
+Wrong password → `incorrect_seal_password`, NO partial install. Uninstall deletes unsealed files + remembered
+key. Password DELIVERY is out of scope (out-of-band).
+
+## 3. components.json signing
+`pack_slim` signs the trust root with the developer did:key; `components.sig` (alg/did/signer/sig) ships in the
+slim CORE next to `components.json` (travels with the trusted core, NOT fetched). `raven_fetch` verifies the
+signature (pure-stdlib ed25519) BEFORE trusting any pin; missing/bad → refuse + name. Fetch banner now reads
+"...hash-verified against the build manifest, which is signed by the publisher."
+
+## 4. Acceptance — RUN IT, host-side via bridge (ids 605–614)
+- **(a)** seal round-trip: publish sealed → verify-no-password → install `needs_password` (not unpacked) →
+  wrong-pw clean fail (no partial) → unseal → **relaunch NO prompt** → gate green — ids 609, 613.
+- **(b) 3 KEYSTONE cuts:** wrong password (609); tampered sealed payload refused BEFORE password (609);
+  tampered `components.json`/sig refused+named (610/611, slim 614) — restore proceeds.
+- **(c)** uninstall hygiene: unsealed files + remembered key gone; reinstall reprompts — id 609.
+- **(d)** unsealed unchanged: raven_sign 14/14, raven_run 21/21; **FAT (613) + SLIM (614) green-bars ALL GREEN**,
+  36 routes.
+- **(e)** sandbox honesty: DPAPI legs SKIP; pure-stdlib ed25519 runs everywhere; app_seal host-authoritative.
+- **Dogfood:** hello-raven sealed end-to-end incl. relaunch-no-prompt + uninstall-reprompt — id 609.
+
+## 5. Environment gotchas
+- **NEWLINE TRAP:** signing the trust root first failed because `write_text` translates `\n`→`\r\n` on Windows
+  while I signed `text.encode()` (`\n`). Fix: **sign the BYTES ON DISK** (`read_bytes()` after writing).
+  Corollary: every test that REWRITES `components.json` must RE-SIGN it (the raven_fetch tamper-recovery test
+  needed this). Remember for any signed-file workflow.
+- Remembered seal key lives OUTSIDE the app's servable dir so a sandboxed app can't `serve_app` it; DPAPI-sealed
+  regardless.
+- Heredoc-CREATE works on The_Raven_Project; read-modify-write flakes → all edits applied HOST-SIDE via the
+  bridge with per-edit asserts + AST checks.
+
+## 6. Learnings / carry-forward (C8/C9)
+- **Sealed bundles are the unit paid templates/apps will ship as.** For **C9 (payment)**: the natural flow is
+  "confirm payment → release the seal password (or the bundle) to the buyer." The seal mechanics are
+  payment-agnostic — C9 only gates password/bundle DELIVERY on a confirmed payment; nothing in C7 assumes a channel.
+- **C8 (network-POST):** a sealed app, once unsealed, is identical to any app — its network capability + the
+  MCP/gate apply unchanged. No sealed-specific handling needed for C8.
+- App-password-delivery fork: out-of-band today; "encrypt the password to the buyer's key at purchase" is the
+  clean future upgrade (still no license server).
+- The not-DRM boundary is stated in-product + here: the seal deters casual/un-purchased copying; a paying user
+  can extract the unsealed code. Never implied otherwise.
+
+## 7. Bridge ids
+605 recon-gate (RED) · 606 C6 commit (6a5da95) · 607 primitives + cross-validate · 608 seal-backend edits ·
+609 seal-pipeline keystone · 610/611 components-signing (+ newline fix) · 612 fetch-recovery re-sign · 613 GUI
++ fat green-bar · 614 slim end-to-end (sign→verify→green-bar). **Next: 615.**
+
+## 8. One-line M2 (C8) sequencing
+M1 (slim+secure) completes on Tim's C7 commit; **C8 (network-POST, first of M2) is independent of sealing and
+can proceed next** — sealed apps need no special handling for it.

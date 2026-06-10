@@ -26,6 +26,7 @@ from urllib.error import URLError, HTTPError
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 ROOT = Path(__file__).resolve().parent
 import raven_components as RC
+import ed25519_verify
 
 CHUNK = 1024 * 1024
 
@@ -167,11 +168,42 @@ def fetch_one(root: Path, comp, idx: int, total: int, visible: bool):
         print("    activated -> %s" % comp["unpack_target"], flush=True)
 
 
+def _verify_manifest_signature(root) -> dict:
+    """C7: authenticate components.json (the trust root) with the publisher's did:key signature,
+    using the pure-stdlib Ed25519 verify (libs/ is not present yet at fetch time). Missing or bad
+    signature -> refuse; the pins are not trusted until authorship is proven."""
+    root = Path(root)
+    cj = root / RC.COMPONENTS_JSON
+    sigf = root / "components.sig"
+    if not cj.is_file():
+        return {"ok": False, "reason": "components.json missing"}
+    if not sigf.is_file():
+        return {"ok": False, "reason": "components.json is NOT signed (components.sig missing) -- refusing to trust the pins"}
+    try:
+        sigdoc = json.loads(sigf.read_text(encoding="utf-8"))
+        pub = ed25519_verify.pubkey_from_did(sigdoc["did"])
+        if sigdoc.get("signer") and bytes.fromhex(sigdoc["signer"]) != pub:
+            return {"ok": False, "reason": "components.sig signer does not match its did"}
+        if not ed25519_verify.verify(bytes.fromhex(sigdoc["sig"]), cj.read_bytes(), pub):
+            return {"ok": False, "reason": "components.json signature INVALID (tampered manifest or wrong signer)"}
+        return {"ok": True, "did": sigdoc["did"]}
+    except Exception as e:
+        return {"ok": False, "reason": "signature check error: %s" % type(e).__name__}
+
+
 def ensure_components(root=ROOT, visible=True) -> dict:
     root = Path(root)
     doc = RC.load_components(root)
     if doc is None:
         return {"status": "ok", "fetched": [], "reason": "no components.json (fat build)"}
+    sv = _verify_manifest_signature(root)
+    if not sv["ok"]:
+        if visible:
+            print("=" * 60, flush=True)
+            print("RAVEN Desktop-slim: REFUSING to fetch -- the component manifest is not authentic.", flush=True)
+            print(sv["reason"], flush=True)
+            print("=" * 60, flush=True)
+        return {"status": "manifest_unverified", "reason": sv["reason"], "fetched": []}
     comps = doc["components"]
     todo = [c for c in comps if not component_complete(root, c)]
     if not todo:
@@ -180,7 +212,7 @@ def ensure_components(root=ROOT, visible=True) -> dict:
     if visible:
         print("=" * 60, flush=True)
         print("RAVEN Desktop-slim: fetching %d runtime component(s)." % len(todo), flush=True)
-        print("Fetched components are hash-verified against the build manifest.", flush=True)
+        print("Fetched components are hash-verified against the build manifest, which is signed by the publisher.", flush=True)
         print("Capability grants are still enforced at RAVEN's API layer (not OS-enforced; Phase 2).", flush=True)
         print("=" * 60, flush=True)
 
@@ -219,6 +251,17 @@ def _selftest() -> int:
     def chk(name, ok):
         res.append(bool(ok)); print(("  [pass] " if ok else "  [FAIL] ") + name); assert ok, name
 
+    def _sign_components(root):
+        try:
+            import raven_sign
+            if raven_sign.available():
+                b = (root / "components.json").read_bytes()
+                sk, raw, did = raven_sign.ensure_identity()
+                (root / "components.sig").write_text(json.dumps(
+                    {"alg": "ed25519", "did": did, "signer": raw.hex(), "sig": sk.sign(b).hex()}), encoding="utf-8")
+        except Exception:
+            pass
+
     work = Path(tempfile.mkdtemp())
     # build a synthetic component dir + its deterministic archive, served via file://
     compsrc = work / "src" / ".browsers" / "chromium-1223"; compsrc.mkdir(parents=True)
@@ -236,6 +279,7 @@ def _selftest() -> int:
             "size": len(archive), "unpacked_size": 1, "archive": ".browsers" + RC.ARCHIVE_SUFFIX,
             "urls": [url], "unpack_target": ".browsers"}]}
         (root / "components.json").write_text(json.dumps(doc), encoding="utf-8")
+        _sign_components(root)
         return root
 
     fileurl = apath.as_uri()
@@ -264,6 +308,7 @@ def _selftest() -> int:
     # recovery: same root, now serve the GOOD file
     doc = json.loads((r3 / "components.json").read_text()); doc["components"][0]["urls"] = [fileurl]
     (r3 / "components.json").write_text(json.dumps(doc), encoding="utf-8")
+    _sign_components(r3)
     out3b = ensure_components(r3, visible=False)
     chk("tamper-recovery: good retry activates cleanly", out3b["status"] == "ok" and (r3 / ".browsers" / "chromium-1223" / "chrome.exe").is_file())
 

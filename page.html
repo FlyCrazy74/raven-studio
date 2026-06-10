@@ -276,6 +276,7 @@ function instDetail(appid, r){
   if(r.available === false){ d.innerHTML = '<div class="note">Install runs in the bundled app (launch RAVEN).</div>'; return; }
   if(r.refused){ d.innerHTML = '<div class="note" style="color:#ff8784"><b>REFUSED.</b> ' + esc(r.reason) + '</div>'; return; }
   if(r.needs_confirm){ d.innerHTML = '<div class="note" style="color:#e3a008"><b>Unknown signer.</b> ' + esc(r.reason) + '<br><span class="mono">' + esc((r.verify || {}).signer_did || '') + '</span><br><button onclick="instInstall(\'' + esc(appid) + '\',true)">I trust this signer &mdash; install anyway</button></div>'; return; }
+  if(r.needs_password){ d.innerHTML = '<div class="note" style="color:#e3a008"><b>Sealed app.</b> ' + esc(r.note || 'Enter the developer password to unseal its code (one time).') + '<br><input type="password" id="sealpw_' + esc(appid) + '" placeholder="developer password" style="margin:6px 0"><button onclick="instUnseal(\'' + esc(appid) + '\')">Unseal &amp; continue</button><div class="hint">A seal protects the code in transit + at rest &mdash; it is NOT DRM. To run, the code is unsealed on your machine; a legitimate user can recover it.</div></div>'; window.__sealedInstall = window.__sealedInstall || {}; window.__sealedInstall[appid] = r; return; }
   if(!r.ok){ d.innerHTML = '<div class="note">' + esc(r.reason || 'install failed') + '</div>'; return; }
   var v = r.verify || {}; var c = RISK_COLORS[r.risk] || '#9aa7b4'; var caps = r.capabilities || {};
   var rows = Object.keys(caps).map(function(cap){ var j = (caps[cap] || {}).justification || '';
@@ -287,6 +288,7 @@ function instDetail(appid, r){
     '<div class="hint">' + esc(v.note || '') + '</div>';
 }
 function instGrant(appid, cap, on){ api('/api/run/grant', 'POST', {app: appid, capability: cap, granted: on}); }
+function instUnseal(appid){ var pw = (el('sealpw_' + appid) || {}).value || ''; api('/api/run/unseal', 'POST', {app: appid, password: pw}).then(function(u){ if(!u.ok){ var d = el('instDetail'); if(d){ d.innerHTML += '<div class="note" style="color:#f85149">' + esc(u.reason || 'unseal failed') + '</div>'; } return; } var r = (window.__sealedInstall || {})[appid] || {}; r.needs_password = false; instDetail(appid, r); }); }
 function instRun(appid){
   api('/api/run/launch', 'POST', {app: appid}).then(function(r){
     if(!r.ok) return;

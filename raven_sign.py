@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sealed_store
+import app_seal
 ROOT = Path(__file__).resolve().parent
 LIBS = ROOT / "libs"
 if LIBS.is_dir() and str(LIBS) not in sys.path:
@@ -153,7 +154,7 @@ def risk(caps) -> str:
 
 
 # ---------------- sign ----------------
-def build_signed_manifest(app_dir, sk=None, raw=None, did=None):
+def build_signed_manifest(app_dir, sk=None, raw=None, did=None, seal_password=None):
     if sk is None:
         sk, raw, did = ensure_identity()
     archive, chash = pack(app_dir)
@@ -161,8 +162,15 @@ def build_signed_manifest(app_dir, sk=None, raw=None, did=None):
     body = {"app": am.get("app"), "name": am.get("name"), "version": am.get("version"),
             "alg": "ed25519", "content_hash": chash, "capabilities": am.get("capabilities", {}),
             "signer": raw.hex(), "did": did}
+    emit = archive
+    if seal_password is not None:
+        sealed = app_seal.seal_archive(archive, seal_password)   # encrypt the CODE only; manifest stays cleartext
+        emit = sealed["payload"]
+        body["content_hash"] = "sha256:" + hashlib.sha256(emit).hexdigest()  # signature rides over the SEALED bytes
+        body["sealed"] = True
+        body["seal"] = sealed["seal"]                            # kdf + per-bundle salt + nonce (cleartext envelope)
     body["sig"] = sk.sign(_canon(body).encode()).hex()
-    return archive, body
+    return emit, body
 
 
 # ---------------- verify (tamper / unknown-signer) ----------------
@@ -191,7 +199,7 @@ def verify(archive_bytes, manifest, known_dids=None):
             reasons.append("UNKNOWN SIGNER -- this did is not in your known list; review before trusting")
     rk = risk(manifest.get("capabilities", {}))
     return {"ok": bool(hash_ok and sig_ok), "valid_signature": sig_ok, "hash_matches": hash_ok,
-            "signer_did": did, "known_signer": known, "risk": rk,
+            "signer_did": did, "known_signer": known, "risk": rk, "sealed": bool(manifest.get("sealed")),
             "capabilities": manifest.get("capabilities", {}), "reasons": reasons,
             "note": "A valid signature proves AUTHORSHIP + INTEGRITY, NOT safety. A signed app can still be Red."}
 
@@ -204,9 +212,9 @@ def _index():
         return {}
 
 
-def publish(app_dir, base_url=DEFAULT_BASE_URL, identity=None):
+def publish(app_dir, base_url=DEFAULT_BASE_URL, identity=None, seal_password=None):
     sk, raw, did = identity or ensure_identity()
-    archive, manifest = build_signed_manifest(app_dir, sk, raw, did)
+    archive, manifest = build_signed_manifest(app_dir, sk, raw, did, seal_password=seal_password)
     REGISTRY.mkdir(exist_ok=True)
     base = "%s-%s" % (manifest["app"], manifest["version"])
     (REGISTRY / (base + ".zip")).write_bytes(archive)
@@ -214,7 +222,7 @@ def publish(app_dir, base_url=DEFAULT_BASE_URL, identity=None):
     entry = {"app": manifest["app"], "name": manifest["name"], "version": manifest["version"],
              "content_hash": manifest["content_hash"], "risk": risk(manifest["capabilities"]),
              "did": did, "url": base_url + base + ".zip", "manifest_url": base_url + base + ".manifest.json",
-             "capabilities": manifest["capabilities"]}
+             "capabilities": manifest["capabilities"], "sealed": bool(manifest.get("sealed"))}
     idx = _index(); idx[manifest["app"]] = entry
     (REGISTRY / "index.json").write_text(json.dumps({"apps": idx}, indent=2, sort_keys=True), encoding="utf-8")
     return entry
