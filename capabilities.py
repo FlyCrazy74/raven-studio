@@ -29,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sealed_store
 import egress_policy
+import gate_feed
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
@@ -68,6 +69,8 @@ def _net_audit(app_id, host, path, nbytes, decision, reason):
         log.append({"ts": int(_t.time()), "app": app_id, "host": host or "", "path": path or "",
                     "bytes": int(nbytes), "decision": decision, "reason": reason})
         NET_AUDIT_PATH.write_text(_j.dumps(log[-NET_AUDIT_MAX:]), encoding="utf-8")
+        gate_feed.emit("net", app_id, "POST %s%s (%d bytes)" % (host or "?", path or "/", int(nbytes)),
+                       "ALLOWED" if decision == "allow" else "REFUSED", reason)
     except Exception:
         pass
 

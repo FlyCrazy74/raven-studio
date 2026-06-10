@@ -22,6 +22,7 @@ import raven_sign
 import capabilities
 import sealed_store
 import app_seal
+import gate_feed
 
 ROOT = Path(__file__).resolve().parent
 APPS_DIR = ROOT / "apps"
@@ -90,6 +91,8 @@ def install(appid, confirm_unknown=False):
         return {"available": True, "ok": False, "reason": "not found in registry: %r" % appid}
     archive, manifest = rp
     v = raven_sign.verify(archive, manifest, known_dids=known_dids())
+    gate_feed.emit("verify", appid, "install", "ALLOWED" if v["ok"] else "REFUSED",
+                   "signature valid + bundle not tampered" if v["ok"] else ("; ".join(v.get("reasons", [])) or "verification failed"))
     if not v["ok"]:
         return {"available": True, "ok": False, "refused": True,
                 "reason": "REFUSED -- verify failed: " + "; ".join(v["reasons"]), "verify": v}
@@ -136,6 +139,7 @@ def unseal(appid, password):
     try:
         archive = app_seal.unseal_archive(payload, password, manifest["seal"])
     except app_seal.SealPasswordError:
+        gate_feed.emit("seal", appid, "unseal", "REFUSED", "incorrect seal password")
         return {"ok": False, "error": "incorrect_seal_password",
                 "reason": "incorrect seal password -- nothing installed; try again."}
     appdir = APPS_DIR / appid
@@ -149,6 +153,7 @@ def unseal(appid, password):
     t = _trust()
     if appid in t:
         t[appid]["unsealed"] = True; _save_trust(t)
+    gate_feed.emit("seal", appid, "unseal", "ALLOWED", "password correct -- code unsealed")
     return {"ok": True, "app": appid, "unsealed": True}
 
 
@@ -159,6 +164,7 @@ def _redeem_audit(app_id, nonce, decision, reason):
             log = []
         log.append({"ts": int(time.time()), "app": app_id, "nonce": nonce, "decision": decision, "reason": reason})
         REDEEM_AUDIT.write_text(json.dumps(log[-1000:]), encoding="utf-8")
+        gate_feed.emit("redeem", app_id, "redeem voucher", "ALLOWED" if decision == "accept" else "REFUSED", reason)
     except Exception:
         pass
 

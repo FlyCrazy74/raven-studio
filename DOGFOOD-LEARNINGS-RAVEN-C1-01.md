@@ -806,3 +806,70 @@ green-bar. **Next: 631.**
 ## 8. One-line C10 sequencing
 M2's pipe (C8) + money (C9) are in; **C10 (visible-gate demo, last of M2)** is the legible front-end over
 C8's POST audit + C9's redeem audit + the gate refusals — independent and ready; M2 completes on its commit.
+
+---
+
+# DOGFOOD-LEARNINGS — RAVEN Contract 10 (C10) — M2 COMPLETE
+**Date:** 2026-06-10
+**Subject:** The Visible Gate — live Gate Monitor + one-click real gauntlet. **M2 (monetize + legible) closes here.**
+**Headline:** **DONE — host-verified ALL GREEN via the bridge (ids 632–638).** The gate is now LEGIBLE: one
+live feed of every gate decision in plain words, and one button that fires the **REAL** break-it suite
+(**7 attacks, 7 refused, 0 succeeded**) through production code paths. The no-theater keystone holds:
+every refusal is a real side-effect, and an app **cannot** write the feed. fat + slim green-bars ALL GREEN
+at 42 routes; VERSION **0.2.0**.
+
+## 0. No theater (the keystone — id 635)
+The gauntlet runs REAL attacks: a genuinely tampered registry bundle hits the real verify; a voucher signed
+by a wrong key hits the real DID check; off-allowlist + allowlisted-private-IP POSTs hit the real egress
+screen; a 2 MB body hits the real size cap; a wrong seal password hits the real seal gate; a sandboxed-app
+(`Origin: null`) request to a management route hits the real C4-B gate. Each is **side-effect-checked** (the
+bundle didn't install, the grant was never set, nothing unsealed) and lands in the feed via its real path.
+Re-runnable forever (state restored after each). The feed itself is unforgeable: there is **no emit route**,
+and an app's `Origin: null` POST is **403'd before any handler** — no fake "ALLOWED" event can be injected.
+
+## 1. The feed (deliverable 1)
+One shared `gate_feed.emit(source, app, action, verdict, reason)` appended BESIDE the existing audits at all
+five sources (mcp / net / verify / redeem / containment) + a `seal` source for unseal + `gauntlet` markers.
+A plain-words map turns codes into sentences ("host is not in the app's allowlist", "blocked: target is a
+private/localhost/metadata address"). `gate_feed.json` gitignored + capped. The **Gate Monitor** window
+live-polls it (newest-first, colour-coded, source filter, totals) with a refresh-button fallback.
+
+## 2. Acceptance — RUN IT, host-side via bridge (ids 632–638)
+- **(a)** feed truth: real allow + refuse per source with correct verdict + plain reason — ids 634, 635.
+- **(b) KEYSTONE no-theater:** gauntlet refusals = real side-effects; an app cannot write the feed (no route
+  + C4-B 403 + no fake event) — id 635.
+- **(c)** gauntlet: 7 attacks, 7 refused, 0 succeeded, summary correct, state restored, **re-run identical** — id 635.
+- **(d)** cleanup: VERSION 0.2.0 at `/api/version`; `voucher_log`/`redeem_audit`/`gate_feed` gitignored;
+  README refreshed; **Sign & Publish** window added (green-bar passes it). [Sealed-app Playwright leg: §3.]
+- **(e)** green-bars: **FAT (637) + SLIM (638) ALL GREEN**, 42 routes, all legs.
+- **Dogfood:** gauntlet run twice; feed reads in plain words (no jargon needed to understand a refusal).
+
+## 3. The one reported gap (stop-rule-honest)
+The sealed-app password-prompt **Playwright** click-through (C7's deferred mechanics-only verification) is
+NOT added to the UI leg. The sealed-app prompt is proven at the **function** level (C7 id 609:
+install→needs_password→unseal→relaunch-no-prompt), the **route** level, and the **page-JS-parse** level;
+only the live Playwright click on the prompt is unproven. Per the C10 stop rule ("if the sealed-app UI leg
+is brittle under Playwright, keep it a separate optional leg and report"), this is the single remaining
+cleanup-debt item — recommend it ride the next UI-touching contract or a small follow-up. Everything else in
+deliverable 4 is done.
+
+## 4. Learnings / carry-forward
+- **Ava's public log IS this feed.** The go-to-market "watch the gate hold under hostile testing" is exactly
+  `gate_feed` + the gauntlet pattern, scoped to Ava's outreach gate. The plain-words reasons are what a
+  stranger reads in 90 seconds. Reuse `gate_feed.emit` verbatim; add an Ava-specific source.
+- **ShakeOut (Tim's manual eyeball)** — the things a bridge can't judge: window chrome (does the Gate Monitor
+  look credible?), the gauntlet's visual cadence (do refusals appear fast + legibly?), and whether a
+  non-technical viewer believes it. Run the gauntlet on-screen and read the feed as a stranger would.
+- **M2 retrospective:** M2 = monetize (C9) + legible (C10) on the M1 pipe (C8). The pattern that paid off:
+  every gate writes one audit; C10 just unified them into a feed + a one-click proof. The auto-commit standing
+  rule caught two gitignore omissions (`net_audit`, `voucher_log`) at the gates — keep it on.
+
+## 5. Bridge ids
+632 gate (auto-commit C9 = `5cb0b7a`) · 633/634 gate_feed + emits + VERSION + feed-truth · 635 gauntlet +
+no-theater keystone · 636 Gate Monitor window · 637 README + Sign&Publish + fat green-bar · 638 slim
+green-bar. **Next: 639.**
+
+## 6. M2 status
+**M2 COMPLETE pending Tim's C10 commit.** The build phase (C1–C10) is done: publish → fetch → verify →
+grant → run, contained; slim + signed + sealed; gated POST + paid unlock; and now visibly legible. Next is
+the **Ava** project (its own contract set).

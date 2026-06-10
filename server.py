@@ -37,6 +37,8 @@ import ui_state
 import mcp_runtime
 import raven_sign
 import raven_run
+import gate_feed
+import gauntlet
 
 ROOT = Path(__file__).resolve().parent
 import sealed_store
@@ -192,6 +194,7 @@ class Handler(BaseHTTPRequestHandler):
         # write like a no-cors POST to /api/cap/grant.) Non-app callers (RAVEN's same-origin control
         # UI, local self-tests) carry no cross-site/null signal and pass through unchanged.
         if p.startswith("/api/") and p != "/api/app/call" and self._is_app_context():
+            gate_feed.emit("containment", "(sandboxed app)", "reach %s" % p, "REFUSED", "a sandboxed app may only use /api/app/call")
             self._json({"ok": False, "error": "app_context_forbidden",
                         "detail": "a running app may reach only /api/app/call; management routes require RAVEN's same-origin control UI (Phase-1 browser/origin-layer enforcement, not OS isolation)."}, 403)
             return True
@@ -214,6 +217,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if p in ("/", "/index.html"):
                 return self._send(200, _page(), "text/html; charset=utf-8")
+            if p == "/api/gate/feed":
+                return self._json({"feed": gate_feed.tail(150), "stats": gate_feed.stats()})
             if p.startswith("/app/"):
                 return self._serve_app(p)
             if p == "/api/ping":
@@ -322,6 +327,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(raven_run.redeem(body.get("app"), body.get("voucher") or ""))
             if p == "/api/run/confirm":
                 return self._json(raven_run.fetch_confirm(body.get("app")))
+            if p == "/api/gate/gauntlet":
+                return self._json(gauntlet.run(port=self.server.server_address[1]))
             if p == "/api/run/grant":
                 return self._json(raven_run.grant(body.get("app"), body.get("capability"), bool(body.get("granted"))))
             if p == "/api/run/launch":

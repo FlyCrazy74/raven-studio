@@ -30,6 +30,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sealed_store
 import egress_policy
+import gate_feed
 
 ROOT = Path(__file__).resolve().parent
 POLICY_PATH = ROOT / "mcp_policy.json"
@@ -164,6 +165,7 @@ class Policy:
              "tool": tool, "args": self._arg_summary(args), "decision": decision, "reason": reason,
              "mode": "enforce" if self.enforce else "audit"}
         self._audit(e)
+        gate_feed.emit("mcp", "raven.mcp", "tool %s" % tool, "ALLOWED" if decision == "allow" else "REFUSED", reason)
         return {"decision": decision, "reason": reason, "tool": tool, "trace": e["trace"],
                 "enforced": self.enforce, "blocked": (decision == "deny" and self.enforce)}
 

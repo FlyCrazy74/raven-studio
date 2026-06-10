@@ -168,6 +168,25 @@ button.primary:hover{background:#2f74e8}
       <div id="trustList"><span class="hint">loading&hellip;</span></div>
     </div>
 
+    <div class="card" id="gateMonCard">
+      <h2>Gate Monitor <span class="tag">live &middot; every gate decision</span></h2>
+      <div class="note">Every allow/deny RAVEN's gates make, live. This is <b>evidence of behaviour</b>, not a guarantee of safety &mdash; it shows the gates RAVEN enforces (API / origin-layer, Phase-1), not OS isolation, and a signed Red app is still Red. <b>Run the gauntlet</b> fires the real break-it suite at RAVEN and you watch every attack get refused.</div>
+      <div class="row" style="gap:8px;margin:6px 0;align-items:center">
+        <button class="primary" onclick="gauntletRun()">Run the gauntlet</button>
+        <select id="gmFilter" onchange="gmRender()"><option value="">all sources</option><option value="verify">verify</option><option value="net">net</option><option value="redeem">redeem</option><option value="seal">seal</option><option value="mcp">mcp</option><option value="containment">containment</option><option value="gauntlet">gauntlet</option></select>
+        <button onclick="gmPoll()">Refresh</button>
+        <span class="hint" id="gmStats" style="display:inline">&mdash;</span>
+      </div>
+      <div class="out" id="gmFeed" style="max-height:260px;overflow:auto">&mdash;</div>
+    </div>
+
+    <div class="card" id="signCard">
+      <h2>Sign &amp; Publish <span class="tag">developer &middot; pack / sign / verify</span></h2>
+      <div class="note">Pack a sample app into a deterministic archive, sign it with your did:key (Ed25519), and verify it &mdash; the produce side of publish &rarr; fetch &rarr; verify &rarr; grant &rarr; run. A signature proves authorship + integrity, NOT safety.</div>
+      <div class="row" style="gap:8px;margin:6px 0"><button onclick="signAct('hello-raven')">hello-raven</button><button onclick="signAct('hello-net')">hello-net</button><button onclick="signAct('hello-post')">hello-post</button></div>
+      <div class="out" id="signOut">&mdash;</div>
+    </div>
+
 
 
   </div>
@@ -306,6 +325,23 @@ function instRun(appid){
   });
 }
 function stopApp(winId, token){ api('/api/run/close', 'POST', {token: token}); if(typeof wsMinimize === 'function') wsMinimize(winId); }
+var GM = {feed: [], stats: {}, timer: null};
+function gmStart(){ if(GM.timer) return; gmPoll(); GM.timer = setInterval(gmPoll, 1500); }
+function gmPoll(){ api('/api/gate/feed').then(function(r){ GM.feed = (r && r.feed) || []; GM.stats = (r && r.stats) || {}; gmRender(); }).catch(function(){}); }
+function gmRender(){
+  var box = el('gmFeed'); if(!box) return;
+  var fsel = el('gmFilter'); var src = fsel ? fsel.value : '';
+  var st = el('gmStats'); var s = GM.stats || {};
+  if(st) st.innerHTML = (s.total||0) + ' decisions &middot; <span style="color:#f85149">' + (s.refused||0) + ' refused</span> &middot; <span style="color:#3fb950">' + (s.allowed||0) + ' allowed</span>';
+  var rows = GM.feed.slice().reverse().filter(function(e){ return !src || e.source === src; });
+  box.innerHTML = rows.length ? rows.map(function(e){
+    var col = e.verdict === 'REFUSED' ? '#f85149' : '#3fb950';
+    return '<div style="border-left:3px solid ' + col + ';padding:2px 8px;margin:3px 0"><span style="color:' + col + ';font-weight:600">' + esc(e.verdict) + '</span> <span class="hint" style="display:inline">[' + esc(e.source) + ']</span> ' + esc(e.action) + ' &mdash; ' + esc(e.reason) + '</div>';
+  }).join('') : '<span class="hint">No gate decisions yet. Use the app, or click Run the gauntlet.</span>';
+}
+function gauntletRun(){ var box = el('gmFeed'); if(box) box.innerHTML = '<span class="hint">running the real break-it suite&hellip;</span>'; api('/api/gate/gauntlet', 'POST', {}).then(function(g){ gmPoll(); }).catch(function(){ gmPoll(); }); }
+function signAct(name){ var o = el('signOut'); if(o) o.textContent = 'packing + signing ' + name + '...'; api('/api/sign/pack', 'POST', {app: name}).then(function(pk){ api('/api/sign/publish', 'POST', {app: name}).then(function(pub){ api('/api/sign/verify', 'POST', {app: name}).then(function(v){ var vr = (v && v.verify) || {}; var pp = (pub && pub.published) || {}; if(o) o.innerHTML = '<b>' + esc(name) + '</b><br>content hash: <span class="mono">' + esc((pk && pk.content_hash) || '?') + '</span> &middot; deterministic: ' + ((pk && pk.deterministic) ? 'yes' : 'no') + '<br>did: <span class="mono">' + esc(pp.did || '?') + '</span><br>verify: signature ' + (vr.valid_signature ? '<span style="color:#3fb950">valid</span>' : '<span style="color:#f85149">INVALID</span>') + ' &middot; hash ' + (vr.hash_matches ? 'matches' : 'MISMATCH') + ' &middot; risk ' + esc(vr.risk || '?'); }); }); }); }
+if(document.readyState !== 'loading'){ gmStart(); } else { document.addEventListener('DOMContentLoaded', gmStart); }
 function trustRefresh(){
   api('/api/run/installed').then(function(r){
     if(!el('trustList')) return;

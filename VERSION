@@ -1,5 +1,5 @@
 # RAVEN version stamp.
 # Format: first non-comment line = semantic version, next line = build date (ISO 8601).
 # Exposed at runtime via GET /api/version.
-0.1.0
-2026-06-09
+0.2.0
+2026-06-10
