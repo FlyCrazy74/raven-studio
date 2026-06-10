@@ -310,10 +310,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(raven_sign.publish_app(body.get("app")))
             if p == "/api/sign/verify":
                 return self._json(raven_sign.verify_app(body.get("app")))
+            if p == "/api/sign/tally":
+                return self._json(raven_sign.tally_for(body.get("app")))
+            if p == "/api/sign/voucher":
+                return self._json({"voucher": raven_sign.mint_voucher(body.get("app"), body.get("password") or "")})
             if p == "/api/run/install":
                 return self._json(raven_run.install(body.get("app"), confirm_unknown=bool(body.get("confirm_unknown"))))
             if p == "/api/run/unseal":
                 return self._json(raven_run.unseal(body.get("app"), body.get("password") or ""))
+            if p == "/api/run/redeem":
+                return self._json(raven_run.redeem(body.get("app"), body.get("voucher") or ""))
+            if p == "/api/run/confirm":
+                return self._json(raven_run.fetch_confirm(body.get("app")))
             if p == "/api/run/grant":
                 return self._json(raven_run.grant(body.get("app"), body.get("capability"), bool(body.get("granted"))))
             if p == "/api/run/launch":

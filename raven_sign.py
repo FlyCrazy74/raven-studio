@@ -17,7 +17,7 @@ Uses the bundled `cryptography` for Ed25519 (no hand-rolled crypto). did:key use
 which is an ENCODING (not crypto) implemented here. Run:  python raven_sign.py --selftest
 """
 from __future__ import annotations
-import hashlib, io, json, os, sys, zipfile
+import base64, hashlib, io, json, os, secrets, sys, time, zipfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,6 +34,9 @@ SAMPLES = ROOT / "sample_apps"
 HELLO = SAMPLES / "hello-raven"
 HELLONET = SAMPLES / "hello-net"
 HELLOPOST = SAMPLES / "hello-post"
+HELLOPAID = SAMPLES / "hello-paid"
+VOUCHER_LOG = ROOT / "voucher_log.json"
+ROUNDUP_COPY = "Round up each sale to the next dollar and donate the difference to RAVEN's developer. I have bills too. (Optional — uncheck anytime.)"
 DEFAULT_BASE_URL = "http://127.0.0.1:8799/registry/"
 
 _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -181,6 +184,8 @@ def build_signed_manifest(app_dir, sk=None, raw=None, did=None, seal_password=No
     body = {"app": am.get("app"), "name": am.get("name"), "version": am.get("version"),
             "alg": "ed25519", "content_hash": chash, "capabilities": am.get("capabilities", {}),
             "signer": raw.hex(), "did": did}
+    if am.get("paid"):
+        body["paid"] = am["paid"]            # C9: price/pay-links are CLEARTEXT (readable pre-purchase)
     emit = archive
     if seal_password is not None:
         sealed = app_seal.seal_archive(archive, seal_password)   # encrypt the CODE only; manifest stays cleartext
@@ -218,7 +223,7 @@ def verify(archive_bytes, manifest, known_dids=None):
             reasons.append("UNKNOWN SIGNER -- this did is not in your known list; review before trusting")
     rk = risk(manifest.get("capabilities", {}))
     return {"ok": bool(hash_ok and sig_ok), "valid_signature": sig_ok, "hash_matches": hash_ok,
-            "signer_did": did, "known_signer": known, "risk": rk, "sealed": bool(manifest.get("sealed")),
+            "signer_did": did, "known_signer": known, "risk": rk, "sealed": bool(manifest.get("sealed")), "paid": manifest.get("paid"),
             "capabilities": manifest.get("capabilities", {}), "reasons": reasons,
             "note": "A valid signature proves AUTHORSHIP + INTEGRITY, NOT safety. A signed app can still be Red."}
 
@@ -241,7 +246,7 @@ def publish(app_dir, base_url=DEFAULT_BASE_URL, identity=None, seal_password=Non
     entry = {"app": manifest["app"], "name": manifest["name"], "version": manifest["version"],
              "content_hash": manifest["content_hash"], "risk": risk(manifest["capabilities"]),
              "did": did, "url": base_url + base + ".zip", "manifest_url": base_url + base + ".manifest.json",
-             "capabilities": manifest["capabilities"], "sealed": bool(manifest.get("sealed"))}
+             "capabilities": manifest["capabilities"], "sealed": bool(manifest.get("sealed")), "paid": manifest.get("paid")}
     idx = _index(); idx[manifest["app"]] = entry
     (REGISTRY / "index.json").write_text(json.dumps({"apps": idx}, indent=2, sort_keys=True), encoding="utf-8")
     return entry
@@ -268,7 +273,7 @@ def identity_info():
 
 def list_apps():
     out = []
-    for d in (HELLO, HELLONET, HELLOPOST):
+    for d in (HELLO, HELLONET, HELLOPOST, HELLOPAID):
         if d.is_dir():
             am = app_manifest(d)
             out.append({"app": am.get("app"), "name": am.get("name"), "version": am.get("version"),
@@ -282,7 +287,7 @@ def registry_index():
 
 
 def _appdir(name):
-    return {"hello-raven": HELLO, "hello-net": HELLONET, "hello-post": HELLOPOST}.get(name) or (SAMPLES / (name or ""))
+    return {"hello-raven": HELLO, "hello-net": HELLONET, "hello-post": HELLOPOST, "hello-paid": HELLOPAID}.get(name) or (SAMPLES / (name or ""))
 
 
 def pack_app(name):
@@ -313,6 +318,78 @@ def verify_app(name):
     archive, manifest = rp
     _, _, did = ensure_identity()
     return {"available": True, "verify": verify(archive, manifest, known_dids={did})}
+
+
+# ---------------- C9: paid apps + single-step unlock vouchers ----------------
+def _b64u(obj):
+    return base64.urlsafe_b64encode(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).decode().rstrip("=")
+
+def _unb64u(s):
+    return json.loads(base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)))
+
+def _voucher_record(app_id, nonce):
+    try:
+        log = json.loads(VOUCHER_LOG.read_text(encoding="utf-8")) if VOUCHER_LOG.exists() else []
+        if not isinstance(log, list):
+            log = []
+        log.append({"app": app_id, "nonce": nonce, "ts": int(time.time())})
+        VOUCHER_LOG.write_text(json.dumps(log[-2000:]), encoding="utf-8")
+    except Exception:
+        pass
+
+def mint_voucher(app_id, seal_password, nonce=None, version=None, identity=None):
+    """Single-step bearer voucher: Ed25519-sign {app_id,version,nonce,seal_password} with the app's key.
+    The C7 seal password rides INSIDE the signed payload (only ever sent to a payer). The voucher IS the unlock."""
+    sk, raw, did = identity or ensure_identity()
+    if version is None:
+        rp = read_published(app_id); version = rp[1].get("version") if rp else "1.0.0"
+    nonce = nonce or secrets.token_hex(8)
+    payload = {"app_id": app_id, "version": version, "nonce": nonce, "seal_password": seal_password}
+    sig = sk.sign(_canon(payload).encode()).hex()
+    _voucher_record(app_id, nonce)
+    return _b64u({**payload, "sig": sig})
+
+def verify_voucher(voucher_str, app_id, version, signer_did):
+    """Verify a voucher against the APP's signer DID (not a DID inside the voucher). Bearer-style."""
+    try:
+        v = _unb64u(voucher_str)
+    except Exception:
+        return {"ok": False, "reason": "malformed voucher"}
+    if v.get("app_id") != app_id:
+        return {"ok": False, "reason": "voucher is for a different app: %s" % v.get("app_id")}
+    if v.get("version") != version:
+        return {"ok": False, "reason": "voucher is for a different version: %s" % v.get("version")}
+    import ed25519_verify
+    try:
+        payload = {"app_id": v["app_id"], "version": v["version"], "nonce": v["nonce"], "seal_password": v["seal_password"]}
+        ok = ed25519_verify.verify(bytes.fromhex(v.get("sig", "")), _canon(payload).encode(), ed25519_verify.pubkey_from_did(signer_did))
+    except Exception:
+        ok = False
+    if not ok:
+        return {"ok": False, "reason": "voucher signature invalid -- not signed by this app's developer"}
+    return {"ok": True, "seal_password": v["seal_password"], "nonce": v["nonce"]}
+
+def tally_for(app_id):
+    rp = read_published(app_id)
+    amt = (rp[1].get("paid") or {}).get("amount_minor", 0) if rp else 0
+    return pledged_tally(app_id, amt)
+
+
+def roundup_delta_minor(amount_minor):
+    """Integer round-up to the next whole unit (100 minor). NO float money, ever."""
+    return (-int(amount_minor or 0)) % 100
+
+def pledged_tally(app_id, amount_minor):
+    """Honor-system pledge = (# vouchers minted for app) x round-up delta. RAVEN never moves money."""
+    n = 0
+    try:
+        log = json.loads(VOUCHER_LOG.read_text(encoding="utf-8"))
+        n = sum(1 for e in log if e.get("app") == app_id)
+    except Exception:
+        pass
+    d = roundup_delta_minor(amount_minor)
+    return {"vouchers_minted": n, "roundup_delta_minor": d, "pledged_minor": n * d,
+            "note": "honor-system pledge count (one per minted voucher); RAVEN does not process payments"}
 
 
 # ---------------- selftest (the keystone; pack+risk run everywhere, crypto host-only) ----------------

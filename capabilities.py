@@ -121,6 +121,17 @@ def validate_manifest(manifest) -> dict:
         if ctype in PATH_CAPS and not isinstance(spec.get("paths", []), list):
             errors.append("capability %r 'paths' must be a list" % ctype); continue
         declared.append(ctype)
+    paid = manifest.get("paid")
+    if paid is not None:
+        if not isinstance(paid, dict):
+            errors.append("'paid' must be an object")
+        else:
+            if not isinstance(paid.get("amount_minor"), int) or paid.get("amount_minor") < 0:
+                errors.append("paid.amount_minor must be a non-negative integer (minor units)")
+            if not isinstance(paid.get("currency"), str) or len(paid.get("currency", "")) != 3:
+                errors.append("paid.currency must be a 3-letter ISO code")
+            if paid.get("pay_links") is not None and not isinstance(paid.get("pay_links"), list):
+                errors.append("paid.pay_links must be a list")
     return {"ok": not errors, "errors": errors, "capabilities": declared}
 
 

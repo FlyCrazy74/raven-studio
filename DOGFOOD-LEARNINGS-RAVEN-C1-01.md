@@ -727,3 +727,82 @@ route count stays 36.
 ## 8. One-line C9 sequencing
 C8 builds the pipe, not the money; **C9 (payment, next in M2) rides this POST gate** for
 confirmation checks and gates seal-password/bundle delivery on a confirmed payment — independent and ready.
+
+---
+
+# DOGFOOD-LEARNINGS — RAVEN Contract 9 (C9)
+**Date:** 2026-06-10
+**Subject:** Paid apps — link-out payment + signed unlock voucher. Decentralized; no money in RAVEN's hands.
+**Headline:** **DONE — host-verified ALL GREEN via the bridge (ids 625–630).** A developer publishes a
+priced, sealed app with pay links + round-up; a buyer pays the developer **directly**, redeems a
+developer-signed **single-step voucher**, and RAVEN verifies it **offline** against the app's signer DID
+and unlocks via the C7 unseal — no server, no account, no payment API, **no funds touched**. All 4 keystone
+cuts held (cross-key is the crux); confirm_url proven to use the **shared egress screen, NOT the per-app
+gate**; round-up disclosed on both sides; fat + slim green-bars ALL GREEN.
+
+## 0. Single-step vs fallback — single-step shipped
+The voucher is the single-step bearer form: Ed25519 sig by the app's key over
+`{app_id, version, nonce, seal_password}`; the C7 seal password rides INSIDE the signed payload (only ever
+sent to a payer). Redeem → verify against the app's signer DID → the embedded password feeds the normal C7
+unseal. The two-step fallback (eligibility-only voucher + out-of-band password) is documented but unused.
+base64url-encoded.
+
+## 1. The keystone cuts — verify-against-the-app's-DID is the whole security
+RAVEN verifies the voucher signature against the **APP's signer DID** (from the published manifest), NOT a
+DID inside the voucher:
+- **cross-key (crux):** a voucher signed by a different key fails against the app's DID → refused (id 627/628).
+- **tampered:** any field flips the canonical message → sig fails → refused, not unpacked.
+- **cross-app / wrong-version:** app_id/version must match the target → refused.
+- **no voucher:** paid install returns `needs_voucher` (refused); **free apps install exactly as before**.
+
+## 2. confirm_url context (the red-pen correction, proven)
+The optional confirm_url fetch is RAVEN management code, NOT a sandboxed app. It calls
+`egress_policy.screen` directly (allowlist = the dev's declared host only; loopback exemption for the test),
+is audited, degrades to manual on failure. PROVEN: `fetch_confirm` succeeds for `hello-paid` which has **NO
+network capability** → not gated by `/api/app/call` or any app grant; the screen blocks loopback without the
+exemption; a dead endpoint degrades (id 629).
+
+## 3. Money: never touched, integer-only
+`price = {amount_minor:int, currency:ISO3}`. Round-up delta = integer round to the next 100 minor; pledged
+tally = (# vouchers minted) × delta — **display only**, honor-labeled, RAVEN's only sale signal (there is no
+payment feed). **Grep-proven: no payment-provider API/SDK/transfer/charge anywhere in code.** Buyer-side
+disclosure renders when round-up is elected; dev-side loud copy stored verbatim.
+
+## 4. Acceptance — RUN IT, host-side via bridge (ids 625–630)
+- **(a)** full loop: publish hello-paid (sealed, priced) → price shown → install refused w/o voucher → mint
+  → redeem → C7 unseal → runs gated — id 628.
+- **(b) 4 cuts:** tampered / cross-key / cross-app+version / no-voucher (+ free back-compat) — ids 627, 628.
+- **(c)** confirm_url via shared screen NOT app-gate, screen enforced, degrade — id 629.
+- **(d)** round-up: copy verbatim, persists, tally per voucher, buyer disclosure, no money math — id 629.
+- **(e)** green-bars: **FAT (629) + SLIM (630) ALL GREEN**, 40 routes, free+paid, sealed+unsealed; voucher
+  mint/verify round-trips under the slim bundled python.
+- **Dogfood:** full buyer journey incl wrong-voucher + cross-key — ids 628/629.
+
+## 5. Boundary (in-product + here)
+RAVEN verifies a voucher was signed by the app's developer — it **cannot** verify money moved, validate the
+price, or mediate disputes. Buying is buyer↔developer direct; RAVEN is the **lockbox, not the bank/escrow/
+marketplace**. Vouchers are **bearer-style** (anyone holding a valid voucher unlocks that app); per-sale
+nonces track issuance; the redemption audit is **local-only** (cannot detect a reshared voucher). The
+not-DRM boundary (C7) applies to everything unlocked.
+
+## 6. Learnings / carry-forward
+- **M4 (badge/registry/cert)** inherits the voucher format directly: a verified-badge / cert is just another
+  did:key signature over app metadata — same primitive, same offline verify. The registry index already
+  carries paid/price/sealed/did; M4 adds a badge field + a cert signature.
+- **Per-buyer voucher binding** (encrypt the payload to a buyer key) is the documented future upgrade — cost
+  ≈ small: a buyer keypair at purchase + a sealed-box around `seal_password`; removes resharing; needs buyer
+  identity (out of scope now). ~1 day.
+- **C10 (visible-gate demo)** can showcase the buy-flow audit: redeem accept/reject + the egress-screened
+  confirm_url + the C8 SSRF/allowlist denials — a live "watch the gate refuse a forged voucher / an
+  off-allowlist POST" is exactly the public red-team spectacle.
+- **Template economy:** templates are just paid sealed apps — nothing here assumes an app/template
+  distinction; a paid template publishes/sells/unlocks identically. Confirmed.
+
+## 7. Bridge ids
+625/626 gate (auto-commit C8 = `8ab3ffa`; + gitignore `net_audit.json` fix) · 627 voucher primitive + paid
+manifest · 628 redeem flow + full loop · 629 buy-flow + confirm + round-up + fat green-bar · 630 slim
+green-bar. **Next: 631.**
+
+## 8. One-line C10 sequencing
+M2's pipe (C8) + money (C9) are in; **C10 (visible-gate demo, last of M2)** is the legible front-end over
+C8's POST audit + C9's redeem audit + the gate refusals — independent and ready; M2 completes on its commit.

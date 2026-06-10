@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent
 APPS_DIR = ROOT / "apps"
 TRUST_PATH = APPS_DIR / "installed.json"
 SEALKEYS_DIR = APPS_DIR / ".sealkeys"  # remembered derived keys (DPAPI-sealed), OUTSIDE any app servable dir
+REDEEM_AUDIT = ROOT / "redeem_audit.json"  # C9 voucher-redemption audit (local-only; NO amounts)
 GRANTS_PATH = str(ROOT / "grants.json")
 _TOKENS = {}  # per-launch app token -> app id
 
@@ -103,13 +104,17 @@ def install(appid, confirm_unknown=False):
     t[appid] = {"app": appid, "name": manifest.get("name"), "version": manifest.get("version"),
                 "did": manifest.get("did"), "risk": v["risk"], "capabilities": manifest.get("capabilities", {}),
                 "dir": str(appdir), "installed_at": int(time.time()),
-                "sealed": sealed, "unsealed": (not sealed),
+                "sealed": sealed, "unsealed": (not sealed), "paid": manifest.get("paid"),
                 "unknown_signer_confirmed": bool(v["known_signer"] is False and confirm_unknown)}
     _save_trust(t)
     # grants are OFF by default: we deliberately set nothing in the grant store.
+    paid = manifest.get("paid")
     res = {"available": True, "ok": True, "installed": t[appid], "verify": v,
-           "capabilities": manifest.get("capabilities", {}), "risk": v["risk"], "sealed": sealed}
-    if sealed:
+           "capabilities": manifest.get("capabilities", {}), "risk": v["risk"], "sealed": sealed, "paid": paid}
+    if paid:
+        res["needs_voucher"] = True
+        res["note"] = "PAID app -- pay the developer via the link, then redeem the unlock voucher."
+    elif sealed:
         res["needs_password"] = True
         res["note"] = "SEALED app -- enter the developer password once to unseal its code (remembered after)."
     return res
@@ -147,6 +152,72 @@ def unseal(appid, password):
     return {"ok": True, "app": appid, "unsealed": True}
 
 
+def _redeem_audit(app_id, nonce, decision, reason):
+    try:
+        log = json.loads(REDEEM_AUDIT.read_text(encoding="utf-8")) if REDEEM_AUDIT.exists() else []
+        if not isinstance(log, list):
+            log = []
+        log.append({"ts": int(time.time()), "app": app_id, "nonce": nonce, "decision": decision, "reason": reason})
+        REDEEM_AUDIT.write_text(json.dumps(log[-1000:]), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def redeem(appid, voucher):
+    """C9: redeem a developer-signed unlock voucher for a PAID app. Verify the voucher against the app's
+    signer DID -> the embedded C7 seal password unseals it. Bearer-style; invalid/foreign/cross-app/
+    wrong-version -> clean named refusal (no partial unlock)."""
+    rp = raven_sign.read_published(appid)
+    if not rp:
+        return {"ok": False, "reason": "not found in registry: %r" % appid}
+    payload, manifest = rp
+    if not manifest.get("paid"):
+        return {"ok": False, "reason": "app is not a paid app"}
+    vres = raven_sign.verify_voucher(voucher, appid, manifest.get("version"), manifest.get("did"))
+    if not vres["ok"]:
+        _redeem_audit(appid, vres.get("nonce"), "reject", vres["reason"])
+        return {"ok": False, "error": "voucher_invalid", "reason": vres["reason"]}
+    _redeem_audit(appid, vres.get("nonce"), "accept", "ok")
+    u = unseal(appid, vres["seal_password"])     # C7 unseal with the voucher's embedded password
+    if not u.get("ok"):
+        return {"ok": False, "reason": "voucher valid but unseal failed: " + str(u.get("error") or u.get("reason"))}
+    return {"ok": True, "app": appid, "redeemed": True, "unsealed": True}
+
+
+def fetch_confirm(appid):
+    """C9: the BUY FLOW (a management context, NOT a sandboxed app) may fetch the developer's confirm_url
+    to auto-retrieve a voucher. Uses egress_policy.screen DIRECTLY (allowlist = the declared host only);
+    it does NOT ride /api/app/call or any per-app grant. Degrades to manual entry on any failure."""
+    import egress_policy, urllib.request
+    from urllib.parse import urlparse
+    rp = raven_sign.read_published(appid)
+    if not rp:
+        return {"ok": False, "reason": "not found in registry: %r" % appid}
+    _, manifest = rp
+    url = (manifest.get("paid") or {}).get("confirm_url")
+    if not url:
+        return {"ok": False, "reason": "no confirm_url declared", "degrade": "manual"}
+    host = urlparse(url).hostname
+    allow_loopback = (os.environ.get("RAVEN_NET_ALLOW_LOOPBACK") == "1")
+    scr = egress_policy.screen(url, [host] if host else [], allow_loopback=allow_loopback)
+    if not scr["ok"]:
+        _redeem_audit(appid, None, "confirm_blocked", scr["reason"])
+        return {"ok": False, "reason": "confirm_url blocked by the egress screen: " + scr["reason"], "degrade": "manual"}
+    try:
+        with urllib.request.urlopen(url, timeout=10) as resp:
+            body = resp.read(65536).decode("utf-8", "replace")
+        voucher = body.strip()
+        try:
+            voucher = json.loads(body).get("voucher", voucher)
+        except Exception:
+            pass
+        _redeem_audit(appid, None, "confirm_fetched", "ok")
+        return {"ok": True, "voucher": voucher, "via": "confirm_url"}
+    except Exception as e:
+        _redeem_audit(appid, None, "confirm_error", type(e).__name__)
+        return {"ok": False, "reason": "confirm fetch failed (%s) -- paste the voucher manually" % type(e).__name__, "degrade": "manual"}
+
+
 def installed():
     t = _trust()
     gs = capabilities.GrantStore(GRANTS_PATH)
@@ -164,6 +235,9 @@ def launch(appid):
     if appid not in t:
         return {"ok": False, "reason": "not installed: %r" % appid}
     if t[appid].get("sealed") and not t[appid].get("unsealed"):
+        if t[appid].get("paid"):
+            return {"ok": False, "needs_voucher": True, "app": appid,
+                    "reason": "PAID app -- redeem the unlock voucher before running."}
         return {"ok": False, "needs_password": True, "app": appid,
                 "reason": "SEALED app -- enter the developer password to unseal before running."}
     tok = secrets.token_urlsafe(16)

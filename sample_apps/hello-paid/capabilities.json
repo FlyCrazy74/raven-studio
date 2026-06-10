@@ -1,0 +1,22 @@
+{
+  "app": "raven.sample.hellopaid",
+  "name": "Hello Paid",
+  "version": "1.0.0",
+  "capabilities": {
+    "fs_read": {
+      "justification": "Read its bundled welcome note.",
+      "paths": [
+        "welcome.txt"
+      ]
+    }
+  },
+  "paid": {
+    "amount_minor": 450,
+    "currency": "USD",
+    "pay_links": [
+      "https://example.com/pay/hello-paid"
+    ],
+    "roundup": true,
+    "confirm_url": "http://127.0.0.1:8799/confirm"
+  }
+}

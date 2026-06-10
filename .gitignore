@@ -32,3 +32,6 @@ raven_signing_key.pem
 registry/
 apps/
 net_audit.json
+voucher_log.json
+redeem_audit.json
+gate_feed.json
