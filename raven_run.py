@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import raven_sign
 import capabilities
+import sealed_store
 
 ROOT = Path(__file__).resolve().parent
 APPS_DIR = ROOT / "apps"
@@ -43,15 +44,19 @@ def known_dids():
 
 def _trust():
     try:
-        d = json.loads(TRUST_PATH.read_text(encoding="utf-8"))
+        raw = sealed_store.read_store_text(TRUST_PATH)
+        d = json.loads(raw) if raw else {}
         return d if isinstance(d, dict) else {}
+    except sealed_store.SealError as e:
+        print("[raven_run] trust store will not open (%s) -- FAILING CLOSED (no apps trusted)" % e, file=sys.stderr)
+        return {}
     except Exception:
         return {}
 
 
 def _save_trust(t):
     APPS_DIR.mkdir(exist_ok=True)
-    TRUST_PATH.write_text(json.dumps(t, indent=2), encoding="utf-8")
+    sealed_store.write_store_text(TRUST_PATH, json.dumps(t, indent=2))
 
 
 def _unpack(archive_bytes, dest):

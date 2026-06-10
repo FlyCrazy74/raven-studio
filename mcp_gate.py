@@ -26,6 +26,9 @@ from __future__ import annotations
 import hashlib, ipaddress, json, os, time
 from pathlib import Path
 from urllib.parse import urlparse
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sealed_store
 
 ROOT = Path(__file__).resolve().parent
 POLICY_PATH = ROOT / "mcp_policy.json"
@@ -98,7 +101,8 @@ class Policy:
 
     def _load(self):
         try:
-            d = json.loads(self.policy_path.read_text(encoding="utf-8"))
+            raw = sealed_store.read_store_text(self.policy_path)
+            d = json.loads(raw) if raw else {}
             for t, on in (d.get("enabled") or {}).items():
                 if t in self.tools:
                     self.tools[t]["enabled"] = bool(on)
@@ -109,9 +113,9 @@ class Policy:
 
     def _save(self):
         try:
-            self.policy_path.write_text(json.dumps({
+            sealed_store.write_store_text(self.policy_path, json.dumps({
                 "enabled": {t: self.tools[t]["enabled"] for t in self.tools},
-                "enforce": self.enforce, "egress": self.egress}, indent=2), encoding="utf-8")
+                "enforce": self.enforce, "egress": self.egress}, indent=2))
         except Exception:
             pass
 

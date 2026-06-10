@@ -39,6 +39,13 @@ import raven_sign
 import raven_run
 
 ROOT = Path(__file__).resolve().parent
+import sealed_store
+# C6: one-time, transparent DPAPI at-rest migration of the high-value stores (signing key,
+# grants, trust record, MCP policy). Idempotent; a no-op where DPAPI is unavailable (sandbox).
+try:
+    sealed_store.migrate_all(ROOT)
+except Exception:
+    pass
 PAGE_PATH = ROOT / "page.html"
 VERSION_PATH = ROOT / "VERSION"
 

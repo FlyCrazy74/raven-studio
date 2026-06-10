@@ -164,7 +164,7 @@ button.primary:hover{background:#2f74e8}
 
     <div class="card" id="trustCard">
       <h2>Installed apps <span class="tag">trust list &middot; revoke / uninstall</span></h2>
-      <div class="note">Revoke a capability &rarr; the app's next call for it is denied immediately (no relaunch). Uninstall &rarr; removes the app's files, grants, sandbox, and tokens. Enforcement is <b>browser/origin-layer</b> &mdash; real against a framed app in RAVEN's Chromium (it can't forge the browser's <span class="mono">Sec-Fetch-Site</span>); a native process bypassing the browser is Phase-2 OS isolation. A signed Red app is still Red.</div>
+      <div class="note">Revoke a capability &rarr; the app's next call for it is denied immediately (no relaunch). Uninstall &rarr; removes the app's files, grants, sandbox, and tokens. Enforcement is <b>browser/origin-layer</b> &mdash; real against a framed app in RAVEN's Chromium (it can't forge the browser's <span class="mono">Sec-Fetch-Site</span>); a native process bypassing the browser is Phase-2 OS isolation. A signed Red app is still Red. <b>At rest:</b> high-value state (signing key, grants, trust list, MCP policy) is encrypted to this Windows user via DPAPI &mdash; this protects a copied folder, not a compromised account. On local accounts or domain accounts without roaming profiles, sealed data does not move to another machine. An administrator password reset (not a user-changed password) may make sealed data unrecoverable and require re-migration.</div>
       <div id="trustList"><span class="hint">loading&hellip;</span></div>
     </div>
 

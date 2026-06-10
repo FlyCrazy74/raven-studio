@@ -469,3 +469,88 @@ green-bar, 5 legs) · 590 phase5 (spaced-path first-run). **Next: 591.**
 ## 7. One-line C6 sequencing
 C6 (DPAPI at-rest) is independent of C5's distribution change and ready to proceed once C5 is committed;
 the `components.json`-signing idea is **C7 (sealing)** territory, so the **C6 → C7** order stands.
+
+---
+
+# DOGFOOD-LEARNINGS — RAVEN Contract 6 (C6)
+**Date:** 2026-06-10
+**Subject:** DPAPI at-rest sealing of high-value state (invisible, per-user).
+**Headline:** **DONE — host-verified ALL GREEN via the bridge (ids 599–603).** The four high-value
+stores (signing key, grants.json, trust record, mcp_policy.json) are **sealed at rest to this Windows
+user via DPAPI**, migrated transparently (no prompts), recoverable, and **grep-proven free of plaintext
+fragments**. Both keystone cuts held: a corrupt sealed store **fails CLOSED**; a foreign-context (other
+user/machine) seal is **refused with the honest device-bound message**. Crash-safe. Fat + slim green-bars
+ALL GREEN with sealing active. Sandbox DPAPI legs SKIP. C6 changes AT-REST protection, not enforcement.
+
+## 0. What shipped
+- **`sealed_store.py`** — one primitive: `seal/unseal` via `win32crypt` DPAPI (user scope, fixed
+  entropy), MAGIC+version header (sealed vs plaintext per file), atomic write (temp→fsync→`os.replace`),
+  `available()` = REAL round-trip probe, `read_store_*`/`write_store_*` helpers, `migrate()/migrate_all()`,
+  `--selftest`.
+- **4 consumers routed through it** (zero behavior change): GrantStore (`grants.json`),
+  `raven_sign.ensure_identity` (signing key), `raven_run._trust/_save_trust` (`installed.json`),
+  `mcp_gate.Policy._load/_save` (`mcp_policy.json`). **NOT sealed:** `mcp_audit.json` (append log, no
+  secret value), `ui_state.json`.
+- **`server.py`**: `migrate_all(ROOT)` at startup (idempotent; no-op in sandbox).
+- **`page.html`**: the at-rest disclosure with both Pusher-review qualifiers (admin-reset may make
+  unrecoverable; device-bound only on local / non-roaming-domain accounts).
+
+## 1. Fail-closed design (load-bearing)
+- Corrupt/foreign sealed **grant** store → GrantStore catches `SealError` → **deny ALL** (`_data={}`) +
+  `_locked` (does NOT overwrite the file → no data loss, no silent widen). Proven: a flipped byte → a
+  previously-granted cap reads **DENIED**; the corrupt file is **preserved**.
+- Trust store fails closed the same way (no apps trusted). Policy fails to **secure defaults**
+  (air-gapped / enforce on). A foreign seal (different DPAPI user/machine) → `SealError` carrying the
+  device-bound message — surfaced, never silently defaulted.
+
+## 2. Acceptance — RUN IT, host-side via bridge (ids 599–603)
+- **(a)** migration + grep: all 4 sealed, plaintext fragments (`PRIVATE`/`raven`/`installed_at`/
+  `enabled`) = **0 hits** in the sealed bytes, all recoverable, no `.sealtmp`/`.bak` leftovers — id 599.
+- **(b)** round-trip under load: full C3/C4 flow (install/grant/degrade/revoke/uninstall) + sign+verify
+  on the sealed key = green — id 599.
+- **(c) KEYSTONES:** cut1 corrupt → **fail CLOSED** (denied, locked, file not clobbered); cut2 foreign →
+  **refused with device-bound message** — id 600.
+- **(d)** crash-safety: kill mid-seal-write → old intact then new valid, **never garbage** — id 600.
+- **(e)** 5 legs green: **FAT (id 601) + SLIM-with-C6 (id 602)**, both ALL GREEN with sealing active.
+- **(f)** sandbox honesty: DPAPI legs **SKIP** (`sealed_store --selftest` skips seal/unseal in sandbox).
+- **Dogfood:** folder-copy → the 4 sealed stores **open fine at a NEW path under the SAME user** — id 603.
+
+## 3. Honest boundary (in-product + here)
+DPAPI per-user at-rest protects a **copied folder** and **other users** — NOT malware running as THIS
+Windows user. Sealed data is user-bound and (on local / non-roaming-domain accounts) device-bound. An
+**administrator** password reset (not a user-changed password) may make sealed data unrecoverable →
+re-migration. The API-layer enforcement boundary (Phase-1) and Phase-2 OS isolation are unchanged.
+
+## 4. Environment notes
+- DPAPI on the bundled python: `win32crypt.pyd` is at `libs/win32/`; needs `sys.path += {libs/win32,
+  libs}` and `os.add_dll_directory({libs/pywin32_system32, libs/win32, ...})`. `available()` probes the
+  REAL `CryptProtectData→CryptUnprotectData` round-trip (not just `import`), so it SKIPs in the sandbox
+  and RUNs on the host.
+- **The mount kept flaking on in-place edits to The_Raven_Project** (cd works, then files "not found").
+  Did ALL consumer edits + the learnings append **HOST-SIDE via the bridge** (reliable native FS), with
+  per-file string asserts + AST checks. Heredoc-create to The_Raven_Project worked; read-modify-write did
+  not — the reliable pattern is: stage in `auto_workspace`, apply host-side.
+- `raven_sign`'s selftest assumed a plaintext keyfile (`"PRIVATE" in open(kf).read()`); updated to assert
+  the key is **SEALED** at rest and recoverable (`b"PRIVATE"` in the UNSEALED bytes) — a stronger check.
+- The real signing key was sealed once (already-sealed by phase 1) and is recoverable; destructive
+  keystones ran on **temp** stores to never risk Tim's identity.
+
+## 5. Learnings / carry-forward
+- `mcp_audit.json` left plaintext per contract (append-heavy, whitelisted/no-secrets) — acceptable; if
+  ever sealed, rewrite whole-file (it's capped at 500 entries).
+- **C5's `components.json` is still UNSIGNED**, and C6 sharpens the C7 ask: **C7 should (i) sign/seal the
+  C5 component manifest (author→manifest binding) AND (ii) host the developer-PASSWORD seal** (the second
+  secret), distinct from C6's invisible user seal.
+- Per-app sandbox-data sealing (apps own `apps/<id>/`) looks cheap to add later as an opt-in via the same
+  primitive — note only, out of scope here.
+- DPAPI blob overhead ≈ 240 B fixed + payload (grants 120→361, policy 162→409 B). Negligible here.
+
+## 6. Bridge ids
+592 recon (git+stores+DPAPI) · 593 git-reconcile · 594/595 Cowork-assisted secret-scanned commit
+(`8d6b347`) · 596 consumer edits+selftests · 597 raven_sign test fix · 598 server+page wiring · 599
+migration+grep · 600 keystones · 601 fat green-bar · 602 slim green-bar · 603 folder-copy dogfood.
+**Next: 604.**
+
+## 7. One-line C7 sequencing
+C7 (developer-password seal) is the second secret, independent of C6's invisible user seal; recommend C7
+also sign/seal the C5 `components.json` trust root (folds the unsigned-manifest gap in). **C6 → C7 stands.**

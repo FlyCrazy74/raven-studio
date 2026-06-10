@@ -24,8 +24,10 @@ Capability types (anything not listed in the manifest is denied):
 Stdlib only. Run:  python capabilities.py --selftest
 """
 from __future__ import annotations
-import json, sys, urllib.request, urllib.error
+import json, os, sys, urllib.request, urllib.error
 from pathlib import Path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sealed_store
 from urllib.parse import urlparse
 
 KNOWN_CAPS = ("network", "fs_read", "fs_write", "camera", "microphone", "process")
@@ -82,16 +84,21 @@ class GrantStore:
     def __init__(self, path=None):
         self.path = Path(path) if path else None
         self._data = {}
+        self._locked = False  # set if a sealed store won't open -> deny ALL, don't clobber it
         if self.path and self.path.exists():
             try:
-                self._data = json.loads(self.path.read_text(encoding="utf-8")) or {}
+                raw = sealed_store.read_store_text(self.path)
+                self._data = (json.loads(raw) if raw else {}) or {}
+            except sealed_store.SealError as e:
+                print("[GrantStore] %s will not open (%s) -- FAILING CLOSED (all denied)" % (self.path.name, e), file=sys.stderr)
+                self._data = {}; self._locked = True
             except Exception:
                 self._data = {}
 
     def _save(self):
-        if self.path:
+        if self.path and not self._locked:
             try:
-                self.path.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
+                sealed_store.write_store_text(self.path, json.dumps(self._data, indent=2))
             except Exception:
                 pass
 

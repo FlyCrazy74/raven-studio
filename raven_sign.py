@@ -21,6 +21,7 @@ import hashlib, io, json, os, sys, zipfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sealed_store
 ROOT = Path(__file__).resolve().parent
 LIBS = ROOT / "libs"
 if LIBS.is_dir() and str(LIBS) not in sys.path:
@@ -86,12 +87,12 @@ def ensure_identity(keyfile=KEYFILE):
     Ed25519PrivateKey, _, serialization = _crypto()
     kf = Path(keyfile)
     if kf.exists():
-        sk = serialization.load_pem_private_key(kf.read_bytes(), password=None)
+        sk = serialization.load_pem_private_key(sealed_store.read_store_bytes(kf), password=None)
     else:
         sk = Ed25519PrivateKey.generate()
         pem = sk.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                serialization.NoEncryption())
-        kf.write_bytes(pem)
+        sealed_store.write_store_bytes(kf, pem)
         try:
             os.chmod(kf, 0o600)
         except Exception:
@@ -308,7 +309,10 @@ def _selftest() -> int:
     kf = os.path.join(tempfile.mkdtemp(), "k.pem")
     sk, raw, did = ensure_identity(kf)
     chk("did:key is ed25519 form (z6Mk...)", did.startswith("did:key:z6Mk"))
-    chk("private key in keyfile only, NOT in the did", os.path.isfile(kf) and "PRIVATE" in open(kf).read() and "PRIVATE" not in did)
+    keyraw = open(kf, "rb").read()
+    chk("private key SEALED at rest in keyfile, recoverable, NOT in the did",
+        os.path.isfile(kf) and (sealed_store.is_sealed(keyraw) or not sealed_store.available())
+        and b"PRIVATE" in sealed_store.read_store_bytes(kf) and "PRIVATE" not in did)
     chk("did round-trips (pub -> did -> pub)", pubraw_from_did(did) == raw)
     archive, manifest = build_signed_manifest(HELLO, sk, raw, did)
     chk("signed manifest has hash+caps+did+sig, NEVER the private key",
