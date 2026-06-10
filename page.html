@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RAVEN</title>
+<style>
+:root{
+  --bg:#0d1117; --bg2:#0b0e14; --panel:#141a22; --panel2:#0f141b; --bd:#222c38;
+  --bd2:#2c3845; --tx:#e6edf3; --mut:#9aa7b4; --mut2:#6e7d8c;
+  --accent:#5b9dff; --accent2:#3b82f6; --green:#3fb950; --greenbg:#0f2417;
+  --amber:#e3a008; --amberbg:#2a1f06; --red:#f85149; --redbg:#2a1314;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,"Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#16202b 0%,var(--bg) 55%);
+  color:var(--tx);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+.wrap{max-width:1480px;margin:0 auto;padding:18px 22px 40px;}
+.top{display:flex;align-items:center;gap:16px;padding:6px 2px 16px;border-bottom:1px solid var(--bd);}
+.brand{display:flex;flex-direction:column;gap:2px}
+.brand h1{margin:0;font-size:18px;letter-spacing:.2px;font-weight:650}
+.brand .sub{color:var(--mut2);font-size:12px}
+.brand .dot{color:var(--accent)}
+.badge{margin-left:auto;display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;
+  font-weight:650;font-size:13px;border:1px solid var(--bd2);background:var(--panel);}
+.badge .pulse{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+.badge[data-s="ok"]{color:var(--green);border-color:#1c4327;background:var(--greenbg)}
+.badge[data-s="ok"] .pulse{background:var(--green)}
+.badge[data-s="warn"]{color:var(--amber);border-color:#5a4407;background:var(--amberbg)}
+.badge[data-s="warn"] .pulse{background:var(--amber)}
+@keyframes bl{50%{opacity:.35}}
+.toolbar{display:flex;gap:8px;align-items:center}
+.toolbar button{padding:7px 12px;font-size:12.5px;font-weight:600}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 5px}
+input,select,textarea{width:100%;background:var(--bg2);color:var(--tx);border:1px solid var(--bd2);
+  border-radius:8px;padding:8px 10px;font:13px/1.4 inherit;outline:none}
+textarea{resize:vertical;font-family:var(--mono);font-size:12px}
+input:focus,select:focus,textarea:focus{border-color:var(--accent2);box-shadow:0 0 0 3px rgba(59,130,246,.16)}
+.row{display:flex;gap:10px;align-items:center}
+button{cursor:pointer;border-radius:8px;border:1px solid var(--bd2);background:var(--panel);color:var(--tx);
+  padding:9px 14px;font:13px/1 inherit;font-weight:600;transition:.12s}
+button:hover{border-color:#3a4a5c;background:#19222c}
+button.primary{background:var(--accent2);border-color:var(--accent2);color:#fff}
+button.primary:hover{background:#2f74e8}
+.hint{color:var(--mut2);font-size:11px;margin-top:6px;min-height:14px}
+.note{background:#101722;border:1px solid var(--bd);border-radius:8px;padding:9px 11px;font-size:12px;color:#9ec5ff;margin:8px 0}
+.mono{font-family:var(--mono);font-size:11px}
+.out{font-family:var(--mono);font-size:11.5px;background:var(--bg2);border:1px solid var(--bd2);border-radius:8px;
+  padding:9px 11px;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto;color:#cfe2ff;margin-top:8px}
+/* ===== window manager (ported from the One-Shotter console) ===== */
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:16px;align-items:start}
+@media(max-width:1180px){.grid{grid-template-columns:1fr}}
+.grid.gp-freemove{display:block;position:relative;min-height:240px}
+.card{background:linear-gradient(180deg,var(--panel) 0%,var(--panel2) 100%);border:1px solid var(--bd);
+  border-radius:12px;padding:14px 14px 16px;margin-bottom:16px;box-shadow:0 1px 0 rgba(255,255,255,.02) inset, 0 8px 24px -18px #000}
+.card h2{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut);font-weight:650;
+  display:flex;align-items:center;gap:8px}
+.card h2 .tag{margin-left:auto;font-size:11px;color:var(--mut2);text-transform:none;letter-spacing:0}
+.gp-panel{position:absolute;margin:0 !important;resize:both;overflow:auto;min-width:248px;min-height:84px;max-width:none}
+.gp-panel>h2{cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
+.gp-panel>h2::before{content:"\2630";color:var(--mut2);font-size:11px;margin-right:4px;opacity:.65}
+.gp-panel.gp-dragging{opacity:.97;box-shadow:0 18px 50px -12px #000,0 0 0 1px var(--accent2)}
+.gp-panel.gp-min{display:none}
+.gp-panel.gp-focus{box-shadow:0 24px 70px -18px #000,0 0 0 1px var(--accent2)}
+.gp-panel>h2 .gp-ctl{margin-left:auto;display:inline-flex;gap:6px}
+.gp-panel>h2 .gp-ctl button{padding:0 7px;font-size:13px;line-height:1.5;border-radius:6px;border:1px solid var(--bd2);
+  background:var(--panel2);color:var(--mut);font-weight:700;cursor:pointer}
+.gp-panel>h2 .gp-ctl button:hover{color:var(--tx);background:#19222c}
+.tray{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:9px 2px 2px;margin-top:8px;border-top:1px solid var(--bd)}
+.tray .traylbl{color:var(--mut2);font-size:11px;text-transform:uppercase;letter-spacing:.6px;margin-right:4px}
+.tray button{padding:5px 10px;font-size:12px;border-radius:7px;border:1px solid var(--bd2);background:var(--panel);color:var(--mut);font-weight:600}
+.tray button:hover{border-color:#3a4a5c;background:#19222c}
+.tray button.open{color:var(--tx);border-color:#2c3845;background:#19222c}
+.tray button.open::before{content:"\25CF";color:var(--green);font-size:8px;margin-right:6px;vertical-align:middle}
+.tray button.min::before{content:"\25CB";color:var(--mut2);font-size:8px;margin-right:6px;vertical-align:middle}
+.chatpanel{display:flex;flex-direction:column;min-width:340px}
+.chatlog{flex:1;min-height:150px;max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px 2px}
+.chatturn{padding:8px 11px;border-radius:10px;font-size:13px;line-height:1.5;max-width:92%;white-space:pre-wrap;word-break:break-word}
+.chatturn.user{align-self:flex-end;background:var(--accent2);color:#fff}
+.chatturn.model{align-self:flex-start;background:var(--panel2);border:1px solid var(--bd)}
+.chatturn.err{align-self:flex-start;background:var(--redbg);border:1px solid #5a1c1c;color:#ff8784}
+.chatbar{display:flex;gap:8px;margin-top:8px;align-items:flex-end}
+.chatbar textarea{flex:1;resize:vertical;min-height:40px}
+.chatbar button{white-space:nowrap}
+.empty{color:var(--mut2);font-size:12.5px;padding:14px 4px;text-align:center;font-style:italic}
+</style></head>
+<body><div class="wrap">
+
+  <div class="top">
+    <div class="brand">
+      <h1>RAVEN</h1>
+      <div class="sub">portable offline runtime &middot; local model &middot; capability&#8209;gated</div>
+    </div>
+    <div class="badge" id="badge" data-s="idle"><span class="pulse"></span><span id="badgeTx">no model</span></div>
+    <div class="toolbar" id="toolbar">
+      <button id="newWinBtn" onclick="newCustomWindow()" title="Create a custom window at runtime (the createWindow() API the dev tool uses)">&#43; New window</button>
+      <button id="tidyBtn" onclick="wsTidy()" title="Re-justify the open windows into a clean, non-overlapping layout">&#9776; Tidy</button>
+      <button id="resetLayoutBtn" onclick="resetLayout()" title="Reopen all windows at their default layout">Reset layout</button>
+    </div>
+  </div>
+
+  <div class="tray" id="tray"></div>
+
+  <div class="grid">
+
+    <div class="card chatpanel" id="chatCard">
+      <h2>Chat <span class="tag" id="chatTag">talk to the local model</span></h2>
+      <div class="chatlog" id="chatLog"><div class="empty">Say hi &mdash; this is where everything starts.</div></div>
+      <div class="chatbar">
+        <textarea id="chatInput" rows="2" placeholder="Message the model&hellip;  (Enter to send, Shift+Enter = newline)"></textarea>
+        <button class="primary" id="chatSendBtn" onclick="chatSend()">Send</button>
+      </div>
+      <div class="hint" id="chatHint"></div>
+    </div>
+
+    <div class="card" id="detectCard">
+      <h2>Local model <span class="tag">auto-detect</span></h2>
+      <div class="note">Probe localhost for LM Studio / Ollama / llama.cpp / vLLM. Report-only.</div>
+      <div class="row"><button class="primary" id="detectBtn" onclick="detect()">&#10227; Detect local LLM</button>
+        <span class="hint" id="detectStatus" style="margin:0"></span></div>
+      <div id="detectResults" style="margin-top:8px"></div>
+    </div>
+
+    <div class="card" id="helloCard">
+      <h2>Example tool <span class="tag">/api/hello</span></h2>
+      <label>Name</label><input id="helloName" value="Tim">
+      <div class="row" style="margin-top:10px"><button onclick="hello()">Call /api/hello</button>
+        <span class="hint" id="helloOut" style="margin:0"></span></div>
+      <div class="note">Add your own tools in <b>server.py</b> (look for &ldquo;ADD YOUR TOOLS HERE&rdquo;), then give them a window with <span class="mono">createWindow()</span>.</div>
+    </div>
+
+    <div class="card" id="capCard">
+      <h2>Capabilities <span class="tag">inbound gate demo</span></h2>
+      <div class="note">The gate denies until granted. Toggle <b>fs_write</b>, save a note, read it back.</div>
+      <div class="row" style="gap:14px;margin:6px 0">
+        <label style="margin:0;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="grw" style="width:auto" onchange="capGrant('fs_write',this.checked)"> fs_write</label>
+        <label style="margin:0;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="grr" style="width:auto" onchange="capGrant('fs_read',this.checked)"> fs_read</label>
+      </div>
+      <label>Note</label><input id="capNote" value="hello from RAVEN">
+      <div class="row" style="margin-top:10px"><button onclick="capWrite()">Save (fs_write)</button><button onclick="capRead()">Read (fs_read)</button></div>
+      <div class="out" id="capOut">no calls yet</div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+function el(id){return document.getElementById(id)}
+function api(p,m,b){return fetch(p,{method:m||'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined}).then(function(r){return r.json()})}
+function esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML}
+function setBadge(k,t){var b=el('badge');b.setAttribute('data-s',k);el('badgeTx').textContent=t}
+
+var ENDPOINT=null;
+
+function detect(){
+  el('detectBtn').disabled=true; el('detectStatus').textContent='probing localhost…'; el('detectResults').innerHTML='';
+  api('/api/detect').then(function(r){
+    el('detectBtn').disabled=false;
+    if(!r.any){ el('detectStatus').textContent='no local model detected (start LM Studio/Ollama/llama.cpp/vLLM)'; setBadge('warn','no model'); return; }
+    el('detectStatus').textContent='found '+r.detected.length+' endpoint'+(r.detected.length>1?'s':'');
+    window.__detected=r.detected;
+    el('detectResults').innerHTML=r.detected.map(function(d,i){
+      var m=d.model?('model: '+esc(d.model)):(d.auth_required?'(server up, needs API key)':'(server up, no model loaded)');
+      return '<div class="note" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>'+esc(d.provider)+'</b> at '+esc(d.base_url)+'<br><span class="mono">'+m+'</span></div><button onclick="useEndpoint('+i+')">Use this</button></div>';
+    }).join('');
+  }).catch(function(e){ el('detectBtn').disabled=false; el('detectStatus').textContent='detect error: '+e; });
+}
+function useEndpoint(i){
+  var d=(window.__detected||[])[i]; if(!d)return;
+  ENDPOINT={base_url:d.base_url, model:d.model};
+  setBadge('ok', (d.model||d.provider));
+  el('detectStatus').textContent='using '+d.provider+(d.model?(' · '+d.model):'');
+  el('chatTag').textContent=(d.model||d.provider);
+}
+function hello(){
+  el('helloOut').textContent='…';
+  api('/api/hello?name='+encodeURIComponent(el('helloName').value)).then(function(r){ el('helloOut').textContent=r.message; });
+}
+
+function capRefresh(){
+  api('/api/cap/grants').then(function(r){var g=(r&&r.grants)||{};el('grw').checked=!!g.fs_write;el('grr').checked=!!g.fs_read;});
+}
+function capGrant(cap,on){
+  api('/api/cap/grant','POST',{capability:cap,granted:!!on}).then(function(r){
+    el('capOut').textContent=cap+' granted='+(!!on)+'  → '+JSON.stringify((r&&r.grants)||r);});
+}
+function capWrite(){
+  api('/api/cap/fs_write','POST',{path:'out/note.txt',data:el('capNote').value}).then(function(r){
+    el('capOut').textContent='fs_write → '+JSON.stringify(r);});
+}
+function capRead(){
+  api('/api/cap/fs_read','POST',{path:'out/note.txt'}).then(function(r){
+    el('capOut').textContent='fs_read → '+JSON.stringify(r);});
+}
+
+/* ===== window manager (ported from the One-Shotter console; generalized + createWindow) ===== */
+(function(){
+  var grid=document.querySelector('.grid'); if(!grid) return;
+  var GRID=20, ST={}, seq=0, topZ=30, SAVE_T=null, BOOTED=false, FOCUSED=null, FOCUS_PREV=null;
+  var CHAT={messages:[]};
+  function panels(){return Array.prototype.slice.call(grid.querySelectorAll('.card'));}
+  function pid(p){if(!p.id){p.id='ws_'+(seq++);}return p.id;}
+  function label(p){var h=p.querySelector('h2');if(!h)return p.id;var c=h.cloneNode(true);
+    Array.prototype.forEach.call(c.querySelectorAll('.tag,.gp-ctl,button'),function(x){x.remove();});
+    return c.textContent.replace(/\s+/g,' ').trim().slice(0,24);}
+  function st(p){var id=pid(p);if(!ST[id])ST[id]={left:0,top:0,width:0,height:0,open:true};return ST[id];}
+  function isOpen(p){return !!st(p).open;}
+  function openPanels(){return panels().filter(isOpen);}
+  function cw(){return grid.clientWidth;}
+  function snap(v){return Math.max(0,Math.round(v/GRID)*GRID);}
+  function clampP(p,l,t){var pw=p.offsetWidth,maxL=Math.max(0,cw()-pw);return {l:Math.max(0,Math.min(l,maxL)),t:Math.max(0,t)};}
+  function rectOf(p){return {left:st(p).left,top:st(p).top,width:p.offsetWidth,height:p.offsetHeight};}
+  function overlap(a,b){return !(a.left+a.width<=b.left||b.left+b.width<=a.left||a.top+a.height<=b.top||b.top+b.height<=a.top);}
+  function placeAt(p,l,t){var c=clampP(p,snap(l),snap(t));st(p).left=c.l;st(p).top=c.t;p.style.left=c.l+'px';p.style.top=c.t+'px';}
+  function freeSpot(p,l,t){var pw=p.offsetWidth,ph=p.offsetHeight,
+      others=openPanels().filter(function(x){return x!==p;}).map(rectOf);
+    function ok(x,y){if(x<0||y<0||x+pw>cw()+1)return false;var r={left:x,top:y,width:pw,height:ph};
+      return !others.some(function(o){return overlap(r,o);});}
+    var L=clampP(p,snap(l),snap(t));if(ok(L.l,L.t))return L;
+    for(var y=0;y<9000;y+=GRID){for(var x=0;x+pw<=cw()+1;x+=GRID){if(ok(x,y))return {l:x,t:y};}}return L;}
+  function canvasBottom(){var mb=0;openPanels().forEach(function(p){var b=st(p).top+p.offsetHeight;if(b>mb)mb=b;});return mb;}
+  function updateCanvas(){grid.style.height=(canvasBottom()+28)+'px';}
+  function applyOne(p){var s=st(p);
+    if(!s.open){p.classList.add('gp-min');return;}
+    p.classList.remove('gp-min');p.style.left=s.left+'px';p.style.top=s.top+'px';
+    if(s.width)p.style.width=s.width+'px';if(s.height)p.style.height=s.height+'px';}
+  function applyAll(){panels().forEach(applyOne);updateCanvas();renderTray();}
+  function byId(id){return panels().filter(function(p){return pid(p)===id;})[0];}
+  function renderTray(){var tray=document.getElementById('tray');if(!tray)return;
+    tray.innerHTML='<span class="traylbl">Tray</span>'+panels().map(function(p){var o=isOpen(p);
+      return '<button class="'+(o?'open':'min')+'" onclick="wsToggle(\''+pid(p)+'\')" title="'+(o?'minimize ':'restore ')+esc(label(p))+'">'+esc(label(p))+'</button>';}).join('');}
+  function saveSoon(){if(!BOOTED)return;if(SAVE_T)clearTimeout(SAVE_T);SAVE_T=setTimeout(saveNow,500);}
+  function saveNow(){var blob={panels:{},chat:CHAT};panels().forEach(function(p){var s=st(p);
+    blob.panels[pid(p)]={left:s.left,top:s.top,width:Math.round(p.offsetWidth),height:Math.round(p.offsetHeight),open:!!s.open};});
+    try{api('/api/ui_state','POST',blob);}catch(_){}}
+  window.wsToggle=function(id){var p=byId(id);if(!p)return;
+    var s=st(p);s.open=!s.open;if(s.open){if(!s.left&&!s.top){var sp=freeSpot(p,40,40);s.left=sp.l;s.top=sp.t;}p.style.zIndex=(++topZ);}
+    applyAll();saveSoon();};
+  window.wsMinimize=function(id){var p=byId(id);if(!p)return;st(p).open=false;applyAll();saveSoon();};
+  window.wsFocus=function(id){var p=byId(id);if(!p)return;
+    if(FOCUSED===id){if(FOCUS_PREV){panels().forEach(function(x){st(x).open=(FOCUS_PREV.indexOf(pid(x))>=0);});}FOCUSED=null;FOCUS_PREV=null;applyAll();saveSoon();return;}
+    FOCUS_PREV=openPanels().map(pid);FOCUSED=id;
+    panels().forEach(function(x){st(x).open=(pid(x)===id);});
+    var s=st(p);s.open=true;var w=Math.min(Math.max(p.offsetWidth,640),cw()-40);if(w>0){p.style.width=w+'px';s.width=w;}
+    placeAt(p,(cw()-w)/2,20);p.style.zIndex=(++topZ);applyAll();saveSoon();};
+  window.wsTidy=function(){var open=openPanels();open.sort(function(a,b){return (st(a).top-st(b).top)||(st(a).left-st(b).left);});
+    var x=0,y=0,rh=0,W=cw();open.forEach(function(p){var w=p.offsetWidth,h=p.offsetHeight;
+      if(x+w>W){x=0;y+=rh+GRID;rh=0;}placeAt(p,x,y);x+=w+GRID;rh=Math.max(rh,h);});updateCanvas();saveSoon();};
+  function addControls(p){var h=p.querySelector('h2');if(!h||h.querySelector('.gp-ctl'))return;
+    var c=document.createElement('span');c.className='gp-ctl';
+    c.innerHTML='<button title="focus / solo" onclick="event.stopPropagation();wsFocus(\''+pid(p)+'\')">&#10530;</button>'
+      +'<button title="minimize to tray" onclick="event.stopPropagation();wsMinimize(\''+pid(p)+'\')">&#8211;</button>';
+    h.appendChild(c);}
+  function makeDraggable(p){var h=p.querySelector('h2');if(!h)return;
+    h.addEventListener('pointerdown',function(e){if(e.button!==0)return;
+      if(e.target.closest('button,input,select,a,textarea'))return;e.preventDefault();
+      var sx=e.clientX,sy=e.clientY,ol=st(p).left,ot=st(p).top;p.classList.add('gp-dragging');p.style.zIndex=(++topZ);
+      try{h.setPointerCapture(e.pointerId);}catch(_){}
+      function mv(ev){var c=clampP(p,ol+(ev.clientX-sx),ot+(ev.clientY-sy));p.style.left=c.l+'px';p.style.top=c.t+'px';st(p).left=c.l;st(p).top=c.t;updateCanvas();}
+      function up(){p.classList.remove('gp-dragging');try{h.releasePointerCapture(e.pointerId);}catch(_){}
+        h.removeEventListener('pointermove',mv);h.removeEventListener('pointerup',up);h.removeEventListener('lostpointercapture',up);
+        var sp=freeSpot(p,st(p).left,st(p).top);placeAt(p,sp.l,sp.t);updateCanvas();saveSoon();}
+      h.addEventListener('pointermove',mv);h.addEventListener('pointerup',up);h.addEventListener('lostpointercapture',up);});}
+  var ro=window.ResizeObserver?new ResizeObserver(function(es){es.forEach(function(en){var p=en.target;
+    if(isOpen(p)){st(p).width=Math.round(p.offsetWidth);st(p).height=Math.round(p.offsetHeight);}});updateCanvas();saveSoon();}):null;
+  function registerPanel(p){p.classList.add('gp-panel');pid(p);addControls(p);makeDraggable(p);if(ro)ro.observe(p);}
+
+  function renderChat(){var lg=document.getElementById('chatLog');if(!lg)return;
+    lg.innerHTML=(CHAT.messages&&CHAT.messages.length)?CHAT.messages.map(function(m){
+      var cls=m.role==='user'?'user':(m.role==='error'?'err':'model');
+      return '<div class="chatturn '+cls+'">'+esc(m.content)+'</div>';}).join(''):'<div class="empty">Say hi &mdash; this is where everything starts.</div>';
+    lg.scrollTop=lg.scrollHeight;}
+  window.chatSend=function(){var inp=document.getElementById('chatInput');if(!inp)return;var msg=(inp.value||'').trim();if(!msg)return;
+    CHAT.messages.push({role:'user',content:msg});inp.value='';renderChat();
+    var hint=document.getElementById('chatHint');if(hint)hint.textContent='…thinking';
+    var hist=CHAT.messages.filter(function(m){return m.role==='user'||m.role==='model';}).slice(0,-1).map(function(m){return {role:(m.role==='model'?'assistant':'user'),content:m.content};});
+    var body={message:msg,history:hist};if(ENDPOINT){body.base_url=ENDPOINT.base_url;body.model=ENDPOINT.model;}
+    api('/api/chat','POST',body).then(function(r){
+      if(hint)hint.textContent=r.ok?('model: '+(r.model||'')):('error: '+(r.error||''));
+      CHAT.messages.push(r.ok?{role:'model',content:r.reply||''}:{role:'error',content:String(r.error||'failed')});renderChat();saveSoon();});};
+  document.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&e.target&&e.target.id==='chatInput'){e.preventDefault();window.chatSend();}});
+
+  function measureDefaults(){var gr=grid.getBoundingClientRect();panels().forEach(function(p){var r=p.getBoundingClientRect();var s=st(p);
+    if(!s.width)s.width=Math.round(r.width)||360;if(!s.height)s.height=Math.round(r.height)||120;
+    s.left=snap(Math.max(0,r.left-gr.left));s.top=snap(Math.max(0,r.top-gr.top));});}
+  function freshDefault(){
+    panels().forEach(function(p){st(p).open=(label(p).toLowerCase().indexOf('chat')>=0);});
+    var chat=panels().filter(function(p){return label(p).toLowerCase().indexOf('chat')>=0;})[0];
+    if(chat){var w=Math.min(Math.max(chat.offsetWidth,560),cw()-40);chat.style.width=w+'px';st(chat).width=w;placeAt(chat,(cw()-w)/2,20);chat.style.zIndex=(++topZ);}}
+  function restore(state){var pj=state.panels||{};panels().forEach(function(p){var id=pid(p),s=pj[id];
+    if(s){var t=st(p);t.left=s.left||0;t.top=s.top||0;t.width=s.width||t.width;t.height=s.height||t.height;t.open=(s.open!==false);}});
+    if(state.chat&&state.chat.messages)CHAT=state.chat;}
+
+  window.createWindow=function(opts){opts=opts||{};
+    var id=opts.id||('win_'+(seq++)+'_'+Date.now());
+    if(document.getElementById(id))return document.getElementById(id);
+    var card=document.createElement('div');card.className='card'+(opts.chat?' chatpanel':'');card.id=id;
+    card.innerHTML='<h2>'+esc(opts.title||'Window')+(opts.tag?(' <span class="tag">'+esc(opts.tag)+'</span>'):'')+'</h2>'+(opts.html||'');
+    grid.appendChild(card);registerPanel(card);
+    var s=st(card);if(!s.width)s.width=card.offsetWidth||320;if(!s.height)s.height=card.offsetHeight||140;
+    s.open=(opts.open!==false);
+    if(s.open){var sp=freeSpot(card,40,canvasBottom()+16);placeAt(card,sp.l,sp.t);card.style.zIndex=(++topZ);}
+    applyAll();saveSoon();return card;};
+  window.newCustomWindow=function(){var n=(panels().length);
+    return window.createWindow({title:'Custom window '+n,tag:'made by createWindow()',
+      html:'<div class="note">This window was created at runtime by <span class="mono">createWindow()</span> &mdash; the hook the dev tool will use to make custom windows.</div>',open:true});};
+
+  window.resetLayout=function(){measureDefaults();freshDefault();FOCUSED=null;FOCUS_PREV=null;applyAll();saveSoon();};
+
+  function init(){grid.classList.add('gp-freemove');
+    panels().forEach(registerPanel);
+    measureDefaults();
+    window.addEventListener('resize',function(){panels().forEach(function(p){if(isOpen(p)){var c=clampP(p,st(p).left,st(p).top);st(p).left=c.l;st(p).top=c.t;}});applyAll();});
+    api('/api/ui_state').then(function(s){
+      if(s&&s.panels&&Object.keys(s.panels).length){restore(s);}else{freshDefault();}
+      BOOTED=true;applyAll();renderChat();
+    }).catch(function(){freshDefault();BOOTED=true;applyAll();renderChat();});}
+  init();
+})();
+
+// on load: auto-detect so the badge + chat reflect reality, and sync the capability toggles
+detect(); capRefresh();
+</script>
+</body></html>

@@ -1,0 +1,27 @@
+﻿# ---- RAVEN .gitignore ----
+# Heavy vendored runtime — rebuilt/fetched by setup, NOT source (GitHub rejects >100MB files)
+.browsers/
+python-embed/
+libs/
+wheels/
+
+# Runtime state — created at run time, machine-specific, may hold local data
+grants.json
+ui_state.json
+.setup_done
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# Logs / scratch
+*.log
+
+# OS / editor junk
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Capability/route test-probe scratch
+_capdemo_app/

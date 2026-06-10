@@ -1,0 +1,27 @@
+RAVEN
+Copyright (c) 2026 Tim. All rights reserved.
+
+This software and its source code (excluding the third-party components noted
+below) are proprietary and confidential. No license, express or implied, is
+granted to copy, modify, distribute, sublicense, or use this software except as
+expressly authorized in writing by the copyright holder.
+
+RAVEN bundles third-party components (Chromium, Playwright, and an embeddable
+build of CPython) that are licensed separately under their own terms. Those
+terms are reproduced or referenced in THIRD_PARTY_NOTICES.txt and govern only
+those components, not RAVEN.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+-----------------------------------------------------------------------------
+NOTE (placeholder — Tim to confirm): This proprietary "all rights reserved" text
+is a safe, reversible DEFAULT for an unreleased project; it does not accidentally
+open-source the code. Replace it with your chosen license (e.g. MIT, Apache-2.0,
+BSL, or a commercial EULA) and your legal entity name when you decide. Choosing a
+permissive license later is easy; reversing an accidental open-source release is
+not.

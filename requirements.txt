@@ -1,0 +1,3 @@
+# Pinned for reproducibility: every copy of this template installs the SAME version.
+# Only needed for the Chromium app-window; the backend + tools are pure stdlib.
+playwright==1.60.0
