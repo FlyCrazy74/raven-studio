@@ -33,6 +33,7 @@ REGISTRY = ROOT / "registry"
 SAMPLES = ROOT / "sample_apps"
 HELLO = SAMPLES / "hello-raven"
 HELLONET = SAMPLES / "hello-net"
+HELLOPOST = SAMPLES / "hello-post"
 DEFAULT_BASE_URL = "http://127.0.0.1:8799/registry/"
 
 _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -145,20 +146,38 @@ def risk(caps) -> str:
                 if not paths or any((str(p) in ("", "/", ".", "..") or ".." in str(p)) for p in paths):
                     return True
         return False
-    net_open = "network" in names and not ((caps.get("network") or {}).get("allowed_hosts"))
-    if "process" in names or net_open or broad_fs():
+    def broad_fs_read():
+        if "fs_read" not in names:
+            return False
+        paths = (caps.get("fs_read") or {}).get("paths")
+        return (not paths) or any((str(p) in ("", "/", ".", "..") or ".." in str(p)) for p in paths)
+    net = caps.get("network") or {}
+    post = "POST" in [str(m).upper() for m in (net.get("methods") or [])]
+    net_open = "network" in names and not net.get("allowed_hosts")
+    if "process" in names or net_open or broad_fs() or (post and broad_fs_read()):
         return "red"
-    if "network" in names or "fs_write" in names or "camera" in names or "microphone" in names:
+    if "network" in names or "fs_write" in names or "camera" in names or "microphone" in names or post:
         return "yellow"
     return "green"
 
 
 # ---------------- sign ----------------
+def _reject_post_wildcard(am):
+    """C8: a manifest declaring network POST must name explicit hosts (no empty/wildcard). Refused
+    at pack time (and again at grant time in capabilities)."""
+    net = ((am or {}).get("capabilities") or {}).get("network") or {}
+    if "POST" in [str(m).upper() for m in (net.get("methods") or [])]:
+        hosts = net.get("allowed_hosts")
+        if not hosts or not isinstance(hosts, list) or any((str(h).strip() in ("", "*") or "*" in str(h)) for h in hosts):
+            raise ValueError("REFUSED at pack: network POST requires explicit allowed_hosts (no empty/wildcard)")
+
+
 def build_signed_manifest(app_dir, sk=None, raw=None, did=None, seal_password=None):
     if sk is None:
         sk, raw, did = ensure_identity()
     archive, chash = pack(app_dir)
     am = app_manifest(app_dir)
+    _reject_post_wildcard(am)
     body = {"app": am.get("app"), "name": am.get("name"), "version": am.get("version"),
             "alg": "ed25519", "content_hash": chash, "capabilities": am.get("capabilities", {}),
             "signer": raw.hex(), "did": did}
@@ -249,7 +268,7 @@ def identity_info():
 
 def list_apps():
     out = []
-    for d in (HELLO, HELLONET):
+    for d in (HELLO, HELLONET, HELLOPOST):
         if d.is_dir():
             am = app_manifest(d)
             out.append({"app": am.get("app"), "name": am.get("name"), "version": am.get("version"),
@@ -263,7 +282,7 @@ def registry_index():
 
 
 def _appdir(name):
-    return {"hello-raven": HELLO, "hello-net": HELLONET}.get(name) or (SAMPLES / (name or ""))
+    return {"hello-raven": HELLO, "hello-net": HELLONET, "hello-post": HELLOPOST}.get(name) or (SAMPLES / (name or ""))
 
 
 def pack_app(name):

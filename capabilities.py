@@ -28,7 +28,14 @@ import json, os, sys, urllib.request, urllib.error
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sealed_store
+import egress_policy
 from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent
+NET_AUDIT_PATH = ROOT / "net_audit.json"
+DEFAULT_MAX_BODY = 1048576        # 1 MB default POST body cap (manifest may lower, never raise)
+RESPONSE_CAP = 1048576
+NET_AUDIT_MAX = 500
 
 KNOWN_CAPS = ("network", "fs_read", "fs_write", "camera", "microphone", "process")
 CORE_IMPLEMENTED = ("network", "fs_read", "fs_write")
@@ -41,8 +48,37 @@ def _ok(cap, **kw):
 
 def _denied(cap, reason, detail=""):
     # reason: capability_not_granted | capability_scope_denied
-    #       | capability_not_implemented | capability_error
+    #       | capability_not_implemented | capability_error | body_too_large
     return {"ok": False, "error": reason, "capability": cap, "detail": detail}
+
+
+def _net_audit(app_id, host, path, nbytes, decision, reason):
+    """C8: append an outbound-POST audit line -- NO body content (timestamp/app/host/path/bytes/
+    decision/reason only). Capped JSON list, same pattern as the MCP audit."""
+    try:
+        import json as _j, time as _t
+        log = []
+        if NET_AUDIT_PATH.exists():
+            try:
+                log = _j.loads(NET_AUDIT_PATH.read_text(encoding="utf-8"))
+                if not isinstance(log, list):
+                    log = []
+            except Exception:
+                log = []
+        log.append({"ts": int(_t.time()), "app": app_id, "host": host or "", "path": path or "",
+                    "bytes": int(nbytes), "decision": decision, "reason": reason})
+        NET_AUDIT_PATH.write_text(_j.dumps(log[-NET_AUDIT_MAX:]), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def net_audit_count(app_id, decision="allow"):
+    try:
+        import json as _j
+        log = _j.loads(NET_AUDIT_PATH.read_text(encoding="utf-8"))
+        return sum(1 for e in log if e.get("app") == app_id and (decision is None or e.get("decision") == decision))
+    except Exception:
+        return 0
 
 
 # ===================== MANIFEST SCHEMA + VALIDATION =====================
@@ -70,6 +106,18 @@ def validate_manifest(manifest) -> dict:
         if ctype == "network" and spec.get("allowed_hosts") is not None \
                 and not isinstance(spec.get("allowed_hosts"), list):
             errors.append("network 'allowed_hosts' must be a list"); continue
+        if ctype == "network":
+            methods = spec.get("methods")
+            if methods is not None:
+                if not isinstance(methods, list) or any(m not in ("GET", "POST") for m in methods):
+                    errors.append("network 'methods' must be a list of GET/POST"); continue
+                if "POST" in methods:
+                    hosts = spec.get("allowed_hosts")
+                    if not hosts or not isinstance(hosts, list) or any((str(h).strip() in ("", "*") or "*" in str(h)) for h in hosts):
+                        errors.append("network POST requires explicit allowed_hosts (no empty/wildcard)"); continue
+            mbb = spec.get("max_body_bytes")
+            if mbb is not None and (not isinstance(mbb, int) or mbb <= 0):
+                errors.append("network 'max_body_bytes' must be a positive integer"); continue
         if ctype in PATH_CAPS and not isinstance(spec.get("paths", []), list):
             errors.append("capability %r 'paths' must be a list" % ctype); continue
         declared.append(ctype)
@@ -138,6 +186,7 @@ class AppCapabilities:
         self.caps = (self.manifest.get("capabilities") or {})
         self.app_root = Path(app_root).resolve()
         self.store = store
+        self.allow_loopback = (os.environ.get("RAVEN_NET_ALLOW_LOOPBACK") == "1")  # C8 test-mode loopback exemption (off by default)
 
     def _active(self, cap):
         if cap not in self.caps:
@@ -184,6 +233,38 @@ class AppCapabilities:
             return _ok("network", status=status, bytes=len(body),
                        body_head=body[:512].decode("utf-8", "replace"))
         except Exception as e:
+            return _denied("network", "capability_error", "%s: %s" % (type(e).__name__, str(e)[:120]))
+
+    # ---- net_post (C8: gated outbound POST -- a distinct, tighter surface than GET) ----
+    def net_post(self, url, data, content_type="application/json", timeout=10):
+        active, err = self._active("network")
+        host = urlparse(url).hostname or ""; path = urlparse(url).path or "/"
+        if not active:
+            _net_audit(self.app_id, host, path, 0, "deny", err["error"]); return err
+        spec = self.caps.get("network", {}) or {}
+        methods = [str(m).upper() for m in (spec.get("methods") or ["GET"])]
+        if "POST" not in methods:
+            _net_audit(self.app_id, host, path, 0, "deny", "post_not_declared")
+            return _denied("network", "capability_scope_denied", "POST is not declared in this app's network capability")
+        raw = data.encode("utf-8") if isinstance(data, str) else bytes(data or b"")
+        body_cap = min(int(spec.get("max_body_bytes") or DEFAULT_MAX_BODY), DEFAULT_MAX_BODY)
+        if len(raw) > body_cap:
+            _net_audit(self.app_id, host, path, len(raw), "deny", "body_too_large")
+            return _denied("network", "body_too_large", "body %d bytes exceeds cap %d" % (len(raw), body_cap))
+        scr = egress_policy.screen(url, spec.get("allowed_hosts") or [], allow_loopback=self.allow_loopback)
+        if not scr["ok"]:
+            _net_audit(self.app_id, host, path, len(raw), "deny", scr["reason"])
+            return _denied("network", "capability_scope_denied", scr["reason"])
+        try:
+            req = urllib.request.Request(url, data=raw, method="POST",
+                                         headers={"Content-Type": content_type, "Accept": "*/*"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                resp = r.read(RESPONSE_CAP); status = getattr(r, "status", 200)
+            _net_audit(self.app_id, host, path, len(raw), "allow", "loopback_exempt" if scr.get("exempt") else "ok")
+            return _ok("network", method="POST", status=status, sent_bytes=len(raw),
+                       response_bytes=len(resp), response_head=resp[:512].decode("utf-8", "replace"))
+        except Exception as e:
+            _net_audit(self.app_id, host, path, len(raw), "error", type(e).__name__)
             return _denied("network", "capability_error", "%s: %s" % (type(e).__name__, str(e)[:120]))
 
     # ---- fs_read ----

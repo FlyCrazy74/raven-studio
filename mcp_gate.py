@@ -29,6 +29,7 @@ from urllib.parse import urlparse
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sealed_store
+import egress_policy
 
 ROOT = Path(__file__).resolve().parent
 POLICY_PATH = ROOT / "mcp_policy.json"
@@ -52,16 +53,7 @@ def signature(catalog):
 
 
 def _is_internal(host):
-    if not host:
-        return True
-    h = host.lower()
-    if h in ("localhost", "localhost.localdomain") or h.endswith(".localhost") or h.endswith(".local"):
-        return True
-    try:
-        ip = ipaddress.ip_address(h)
-        return ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_unspecified
-    except ValueError:
-        return False
+    return egress_policy.is_internal(host)   # C8: one shared SSRF/private-range screen
 
 
 def _validate_schema(args, schema):
@@ -208,7 +200,7 @@ class Policy:
                 host = urlparse(str(args.get("url", ""))).hostname
                 if _is_internal(host):
                     return self._decide(tool, "deny", "ssrf_blocked (localhost/internal address)", args)
-                if not self.egress or host not in self.egress:
+                if not egress_policy.host_allowed(host, self.egress):
                     return self._decide(tool, "deny", "egress_not_allowed: " + str(host), args)
             if spec["state_changing"] and not approved:
                 return self._decide(tool, "deny", "approval_required (state-changing op needs user confirm)", args)

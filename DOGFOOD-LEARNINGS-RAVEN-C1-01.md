@@ -638,3 +638,92 @@ signature (pure-stdlib ed25519) BEFORE trusting any pin; missing/bad → refuse 
 ## 8. One-line M2 (C8) sequencing
 M1 (slim+secure) completes on Tim's C7 commit; **C8 (network-POST, first of M2) is independent of sealing and
 can proceed next** — sealed apps need no special handling for it.
+
+---
+
+# DOGFOOD-LEARNINGS — RAVEN Contract 8 (C8)
+**Date:** 2026-06-10
+**Subject:** Gated outbound network POST — a distinct, tighter surface than GET. **(M2 begins.)**
+**Headline:** **DONE — host-verified ALL GREEN via the bridge (ids 616–623).** An app can declare /
+justify / be-granted outbound POST to explicit hosts, with SSRF/private-range blocking (even when
+allowlisted), a per-call body cap, full audit (no body), immediate revoke, and graceful denial —
+proven by `hello-post` POSTing to a real local endpoint and being provably unable to POST anywhere
+else. All 4 keystone cuts held; ONE shared egress policy now serves both the MCP gate and the app
+APIs with NO MCP regression; fat + slim green-bars ALL GREEN.
+
+## 0. The shared egress refactor (deliverable 3) — no MCP regression
+`egress_policy.py` is the single SSRF/private-range + host-allowlist screen. `mcp_gate` now DELEGATES
+(`_is_internal` → `egress_policy.is_internal`; egress check → `egress_policy.host_allowed`) —
+behavior-identical, so mcp_gate **17/17** + the gate leg stay green. `net_post` uses
+`egress_policy.screen` (the fuller check). Refactor, not copy; the stop rule did not fire.
+
+## 1. SSRF: literal screen + best-effort resolution (the gap the keystone tests)
+mcp_gate's prior `_is_internal` checked the LITERAL host string only — a hostname resolving to a
+private IP would slip through. `egress_policy.screen` adds **best-effort DNS resolution** (blocks if
+the host RESOLVES to any internal IP), closing name→private/localhost SSRF. Resolution failure →
+fail-open (the literal screen is the deterministic guard) so offline/air-gapped flows + mcp_gate's
+offline selftest aren't broken. The keystone uses direct private/metadata IPs (169.254.169.254,
+RFC1918) which the literal screen catches deterministically.
+
+## 2. net_post (deliverable 2) — the gate order
+grant → method declared (POST in `network.methods`) → body under cap → shared egress screen
+(allowlist, THEN SSRF-block even if allowlisted) → POST. Denials are clean, app-handleable
+(`capability_not_granted` / `capability_scope_denied` / `body_too_large`), never crashes. Body cap =
+`min(manifest max_body_bytes, 1 MB default)` — manifest may lower, never raise; response capped. The
+test-mode loopback exemption is explicit (`RAVEN_NET_ALLOW_LOOPBACK`), OFF by default, AUDITED
+(`loopback_exempt`), and covers ONLY loopback (not RFC1918/link-local).
+
+## 3. Manifest + risk + audit (deliverables 1, 4, 6)
+- network entry `{allowed_hosts, methods:[GET,POST], max_body_bytes?}`. Absent `methods` = GET-only
+  (back-compatible; existing manifests + their risk unchanged). POST with empty/wildcard hosts is
+  rejected at PACK time (`raven_sign._reject_post_wildcard`) AND validate/grant time
+  (`capabilities.validate_manifest`) — defense in depth.
+- Risk: POST ⇒ ≥ Yellow; POST + broad `fs_read` ⇒ Red (the exfiltration pair). hello-raven green /
+  hello-net red unchanged; hello-post yellow.
+- Audit: every allow/deny → `net_audit.json` (ts, app, host, path, byte count, decision, reason) —
+  **NO body content**. Surfaced as a per-app send count in the Installed-apps window. Grant UI renders
+  POST as a distinct **"Send data to &lt;hosts&gt;"** line + the content-honesty note.
+
+## 4. Acceptance — RUN IT, host-side via bridge (ids 616–623)
+- **(a)** happy: hello-post granted → POST lands on the real local endpoint (echoed body), audited,
+  UI send-count — id 620.
+- **(b) 4 KEYSTONE cuts** (side-effect checks, not status): off-allowlist → scope_denied + endpoint
+  never hit; SSRF (allowlisted metadata/private IP, and loopback w/o exemption) → blocked; revoke
+  mid-session → denied same token no relaunch + endpoint not hit; body over cap → body_too_large +
+  endpoint not hit — id 620.
+- **(c)** pack-time wildcard/empty POST → refused, named reason — id 619.
+- **(d)** no MCP regression: mcp_gate 17/17 + gate leg green with the shared policy — id 618 + green-bars.
+- **(e)** full green-bars: **FAT (621/622) + SLIM (623) ALL GREEN**, 36 routes.
+- **(f)** C4-B containment re-proven (framed app → only `/api/app/call`; attack_fired + sideeffect_blocked) — 622/623.
+- **Dogfood:** hello-post end-to-end incl revoke-mid-session — id 620.
+
+## 5. Boundary (in-product + here)
+The POST gate constrains WHERE and HOW MUCH an app can send, **not the semantic content** — an app
+granted POST to a host can send anything its data access allows to that host. Scoping hosts narrowly
+is the user's lever (stated next to the grant checkbox). API-layer enforcement (Phase-1); not
+OS-enforced (Phase 2). POST rides INSIDE the C4-B `/api/app/call` channel — no new management route;
+route count stays 36.
+
+## 6. Learnings / carry-forward
+- **C9 (payment):** the POST pipe is what payment-confirmation checks will ride. C9 only needs to gate
+  the seal-password/bundle DELIVERY on a confirmed payment; POSTing to a payment API + reading the
+  confirmation already work through this gate. The audit (host/bytes/decision) gives C10's
+  visible-gate demo something concrete to show per send.
+- **Other methods (PUT/DELETE):** trivially cheap (urllib takes `method=`; the gate is method-agnostic)
+  but OUT OF SCOPE — deferred. Note for a future `net_request(method)` if needed.
+- **Rate limiting / quotas:** not built (out of scope). The per-app audit count is the natural hook —
+  a per-window cap would be ~10 lines on top of net_audit. Cheap when wanted.
+- **Multipart/file-upload:** out of scope; raw body only. Body cap + audit are content-type-agnostic.
+- **Ava (M5 outreach):** the heaviest future user — every outreach call rides this gate. The audit
+  (count + host + bytes, NO body) is exactly the legible record a public red-team demo wants; the
+  narrow-host-allowlist + SSRF-block is the containment story. Recommend Ava declare one explicit
+  outreach host + a tight body cap.
+
+## 7. Bridge ids
+616 recon-gate (RED) · 617 C7 commit (2474316) · 618 egress refactor + net_post · 619 risk/pack-reject
++ hello-post · 620 four keystone cuts · 621/622 grant-UI + fat green-bar · 623 slim green-bar.
+**Next: 624.**
+
+## 8. One-line C9 sequencing
+C8 builds the pipe, not the money; **C9 (payment, next in M2) rides this POST gate** for
+confirmation checks and gates seal-password/bundle delivery on a confirmed payment — independent and ready.

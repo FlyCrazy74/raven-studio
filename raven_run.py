@@ -150,7 +150,7 @@ def unseal(appid, password):
 def installed():
     t = _trust()
     gs = capabilities.GrantStore(GRANTS_PATH)
-    return {"installed": [{**e, "grants": gs.get_grants(appid)} for appid, e in t.items()]}
+    return {"installed": [{**e, "grants": gs.get_grants(appid), "net_sends": capabilities.net_audit_count(appid)} for appid, e in t.items()]}
 
 
 def grant(appid, cap, on):
@@ -232,6 +232,8 @@ def app_call(token, op, args):
         return ctx.fs_write(args.get("path", ""), args.get("data", ""))
     if op == "net_fetch":
         return ctx.net_fetch(args.get("url", ""))
+    if op == "net_post":
+        return ctx.net_post(args.get("url", ""), args.get("data", ""), content_type=args.get("content_type", "application/json"))
     return {"ok": False, "error": "unknown_op: %r" % op}
 
 

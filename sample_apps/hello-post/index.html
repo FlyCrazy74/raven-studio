@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Hello Post</title>
+<style>body{font:14px/1.5 -apple-system,Segoe UI,Arial;background:#0d1117;color:#e6edf3;margin:0;padding:18px}
+h1{font-size:18px}.g{background:#0b0e14;border:1px solid #2c3845;border-radius:8px;padding:10px;font-family:monospace;margin:8px 0}
+button{cursor:pointer;border-radius:8px;border:1px solid #2c3845;background:#141a22;color:#e6edf3;padding:8px 12px;font-weight:600}
+input{background:#0b0e14;color:#e6edf3;border:1px solid #2c3845;border-radius:8px;padding:8px;width:60%}</style></head>
+<body>
+<h1>Hello Post <span style="color:#e3a008;font-size:12px">(Yellow &mdash; sends data)</span></h1>
+<p>Declares <b>POST</b> to <span class="mono">127.0.0.1</span> only. Sends through its scoped channel and
+<b>degrades gracefully</b> if not granted or off-allowlist.</p>
+<input id="msg" value="hello from a gated app"><button onclick="send()">Send (POST)</button>
+<div class="g" id="out">&hellip;</div>
+<script>
+function send(){
+  var out=document.getElementById('out'); out.textContent='sending via the scoped channel...';
+  var msg=document.getElementById('msg').value;
+  fetch('/api/app/call',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({token:window.RAVEN_APP_TOKEN,op:'net_post',
+      args:{url:'http://127.0.0.1:8799/demo',data:JSON.stringify({message:msg})}})})
+   .then(function(r){return r.json();}).then(function(r){
+     if(r.ok){ out.textContent='sent '+r.sent_bytes+' bytes (status '+r.status+').'; }
+     else if(r.error==='capability_not_granted'){ out.textContent='POST unavailable (not granted). The app still runs - graceful degradation.'; }
+     else { out.textContent='POST denied: '+(r.error||'?')+' '+(r.detail||''); }
+   }).catch(function(e){ out.textContent='channel error: '+e; });
+}
+</script></body></html>
