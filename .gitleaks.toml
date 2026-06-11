@@ -1,0 +1,17 @@
+# gitleaks configuration for RAVEN.
+# Uses the full default ruleset, plus a narrow allowlist for one documented FALSE POSITIVE:
+# sealed_store.py's self-test writes a fake "abc" PEM block to verify the at-rest sealing
+# round-trip. It is not a real key; it is a 3-character test fixture.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented non-secrets (test fixtures only)."
+# The fake PEM test fixture in the sealing self-test (body is literally "abc").
+regexes = [
+  '''-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----''',
+]
+paths = [
+  '''sealed_store\.py''',
+]
