@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Open this app over Tor</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box}
+  body{font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+       background:#0d1117;color:#e6edf3;margin:0;padding:24px;display:flex;justify-content:center}
+  .wrap{max-width:520px;width:100%}
+  .logo{font-weight:800;font-size:15px;letter-spacing:.5px;color:#8aa6ff;margin-bottom:6px}
+  h1{font-size:23px;margin:0 0 6px}
+  .sub{color:#9aa7b4;margin:0 0 20px;font-size:14px}
+  .card{background:#0b0e14;border:1px solid #2c3845;border-radius:14px;padding:18px;margin:14px 0}
+  .num{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;
+       background:#1f6feb;color:#fff;font-weight:700;font-size:13px;margin-right:8px;vertical-align:middle}
+  h2{display:inline;font-size:16px;font-weight:700;vertical-align:middle}
+  a.btn,button.btn{display:block;width:100%;text-align:center;text-decoration:none;border:0;
+        background:#1f6feb;color:#fff;font-weight:700;padding:16px;border-radius:12px;margin:12px 0 4px;
+        font-size:17px;cursor:pointer;font-family:inherit}
+  a.btn:active,button.btn:active{background:#1a5fd0}
+  button.ghost{background:#141a22;color:#e6edf3;border:1px solid #2c3845;font-size:15px;padding:13px}
+  .addr{font-family:ui-monospace,Consolas,monospace;font-size:13px;word-break:break-all;color:#7ee787;
+        background:#11161d;border:1px solid #2c3845;border-radius:9px;padding:11px;margin:8px 0}
+  .small{color:#6e7b8a;font-size:12.5px;line-height:1.55}
+  .copied{color:#7ee787;font-size:12.5px;min-height:16px;margin-top:4px}
+  .foot{color:#52606e;font-size:11.5px;margin-top:20px;line-height:1.5}
+</style></head>
+<body><div class="wrap">
+  <div class="logo">RAVEN</div>
+  <h1>Open this app over Tor</h1>
+  <p class="sub">Someone shared an app that runs privately from their own computer, over the Tor network. To open it you'll use a Tor browser &mdash; a one-time install, then it's quick every time.</p>
+  <div class="card">
+    <span class="num">1</span><h2>Get a Tor browser</h2>
+    <a class="btn" id="storeBtn" href="#" target="_blank" rel="noopener noreferrer">Install the Tor browser</a>
+    <p class="small" id="storeWhich"></p>
+  </div>
+  <div class="card">
+    <span class="num">2</span><h2>Open the app address in it</h2>
+    <p class="small">Copy this address, then open your Tor browser and paste it into the address bar:</p>
+    <div class="addr" id="addr">&hellip;</div>
+    <button class="btn" id="copyBtn">Copy address</button>
+    <div class="copied" id="copied"></div>
+    <p class="small" style="margin-top:12px">Already have a Tor browser? <a id="openLink" href="#" style="color:#8aa6ff">Tap to try opening it directly</a> (works only if Tor is your default browser; otherwise use copy &amp; paste above).</p>
+  </div>
+  <p class="foot">This page just shows you the address &mdash; it holds nothing, logs nothing, and can't open Tor for you. You install a maintained Tor browser once from your own app store; the host doesn't put anything on your device. Only the app and its single gated channel are reachable over the address; the rest of the host's machine never is. The app is live only while the host keeps it running.</p>
+<script>
+(function(){
+  var onion = location.hash ? decodeURIComponent(location.hash.replace(/^#/, '')) : '';
+  var addrEl = document.getElementById('addr');
+  addrEl.textContent = onion || 'no address was included in this link';
+  var ua = navigator.userAgent || '';
+  var isIOS = /iPhone|iPad|iPod/i.test(ua);
+  var isAndroid = /Android/i.test(ua);
+  var storeBtn = document.getElementById('storeBtn');
+  var storeWhich = document.getElementById('storeWhich');
+  if (isIOS) {
+    storeBtn.href = 'https://apps.apple.com/app/onion-browser/id519296448';
+    storeWhich.innerHTML = 'iPhone / iPad: <b>Onion Browser</b> &mdash; free, on the App Store.';
+  } else if (isAndroid) {
+    storeBtn.href = 'https://play.google.com/store/apps/details?id=org.torproject.torbrowser';
+    storeWhich.innerHTML = 'Android: <b>Tor Browser</b> &mdash; official, on the Play Store.';
+  } else {
+    storeBtn.href = 'https://www.torproject.org/download/';
+    storeWhich.innerHTML = 'Computer: <b>Tor Browser</b> &mdash; official, from torproject.org.';
+  }
+  var openLink = document.getElementById('openLink');
+  openLink.href = onion || '#';
+  var copyBtn = document.getElementById('copyBtn');
+  var copied = document.getElementById('copied');
+  copyBtn.addEventListener('click', function(){
+    function done(){ copied.textContent = 'Copied. Now open your Tor browser and paste it into the address bar.'; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(onion).then(done, fallback);
+    } else { fallback(); }
+    function fallback(){
+      try {
+        var r = document.createRange(); r.selectNode(addrEl);
+        var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+        document.execCommand('copy'); s.removeAllRanges(); done();
+      } catch (e) { copied.textContent = 'Select the address above and copy it manually.'; }
+    }
+  });
+})();
+</script>
+</div></body></html>

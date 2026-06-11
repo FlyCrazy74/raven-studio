@@ -70,6 +70,16 @@ def open_window(wait=True, shot=None):
     port = _free_port(PREF_PORT)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), S.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    # S-LIB: auto-restore any apps marked hosting (always/currently) on their persistent onions.
+    # Background + best-effort so a slow tor bootstrap never blocks the window opening. Runs only on
+    # a real launch (here), not on the in-process self-tests that import server directly.
+    def _restore_hosted():
+        try:
+            import raven_library
+            raven_library.restore_hosted()
+        except Exception as _e:
+            print("[RAVEN] auto-restore skipped:", _e)
+    threading.Thread(target=_restore_hosted, daemon=True).start()
     url = "http://localhost:%d/" % port
     print("[%s] backend serving at %s" % (APP_TITLE, url))
     print("Opening Chromium app window ... (close it to quit)")

@@ -17,7 +17,7 @@ Uses the bundled `cryptography` for Ed25519 (no hand-rolled crypto). did:key use
 which is an ENCODING (not crypto) implemented here. Run:  python raven_sign.py --selftest
 """
 from __future__ import annotations
-import base64, hashlib, io, json, os, secrets, sys, time, zipfile
+import base64, hashlib, io, json, os, re, secrets, sys, time, zipfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -197,9 +197,61 @@ def build_signed_manifest(app_dir, sk=None, raw=None, did=None, seal_password=No
     return emit, body
 
 
+# ---------------- manifest string-safety (anti-injection for the consumer UI) ----------------
+_APP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_KNOWN_CAPS = ("network", "fs_read", "fs_write", "camera", "microphone", "process")
+_URL_BAD = set('<>"\'`{}|\\^ \t\r\n')
+
+
+def _url_safe(u) -> bool:
+    """http(s) only, and no characters that could break out of an HTML attribute / inline handler."""
+    if not isinstance(u, str) or not u:
+        return False
+    if any((ch in _URL_BAD) or (ord(ch) < 0x20) for ch in u):
+        return False
+    low = u.lower()
+    return low.startswith("http://") or low.startswith("https://")
+
+
+def manifest_safe(manifest) -> tuple:
+    """A valid signature proves AUTHORSHIP, not that the manifest is safe to RENDER. The consumer
+    control plane shows the app id, capability names and pay-links; a signed app must not be able to
+    smuggle markup/script/quotes through them. Constrain those strings to safe charsets here and
+    REFUSE anything else at verify time. Returns (ok, [reasons])."""
+    reasons = []
+    if not isinstance(manifest, dict):
+        return False, ["manifest is not an object"]
+    app = manifest.get("app")
+    if not isinstance(app, str) or not _APP_ID_RE.match(app or ""):
+        reasons.append("unsafe app id (allowed: letters, digits, '.', '_', '-'; max 128 chars)")
+    caps = manifest.get("capabilities")
+    if isinstance(caps, dict):
+        for k in caps:
+            if k not in _KNOWN_CAPS:
+                reasons.append("unknown/unsafe capability key: %r" % (k,))
+    elif caps is not None:
+        reasons.append("capabilities must be an object")
+    paid = manifest.get("paid")
+    if isinstance(paid, dict):
+        cur = paid.get("currency")
+        if cur is not None and not (isinstance(cur, str) and re.match(r"^[A-Za-z]{3}$", cur)):
+            reasons.append("paid.currency must be a 3-letter ISO code")
+        pl = paid.get("pay_links")
+        if pl is not None:
+            if not isinstance(pl, list) or any(not _url_safe(u) for u in pl):
+                reasons.append("paid.pay_links must be a list of safe http(s) URLs")
+        cu = paid.get("confirm_url")
+        if cu is not None and not _url_safe(cu):
+            reasons.append("paid.confirm_url must be a safe http(s) URL")
+    return (not reasons), reasons
+
+
 # ---------------- verify (tamper / unknown-signer) ----------------
 def verify(archive_bytes, manifest, known_dids=None):
     reasons = []
+    safe, safe_reasons = manifest_safe(manifest)
+    if not safe:
+        reasons.extend("unsafe manifest: " + r for r in safe_reasons)
     chash = "sha256:" + hashlib.sha256(archive_bytes).hexdigest()
     hash_ok = (manifest.get("content_hash") == chash)
     if not hash_ok:
@@ -222,7 +274,8 @@ def verify(archive_bytes, manifest, known_dids=None):
         if not known:
             reasons.append("UNKNOWN SIGNER -- this did is not in your known list; review before trusting")
     rk = risk(manifest.get("capabilities", {}))
-    return {"ok": bool(hash_ok and sig_ok), "valid_signature": sig_ok, "hash_matches": hash_ok,
+    return {"ok": bool(hash_ok and sig_ok and safe), "valid_signature": sig_ok, "hash_matches": hash_ok,
+            "manifest_safe": safe,
             "signer_did": did, "known_signer": known, "risk": rk, "sealed": bool(manifest.get("sealed")), "paid": manifest.get("paid"),
             "capabilities": manifest.get("capabilities", {}), "reasons": reasons,
             "note": "A valid signature proves AUTHORSHIP + INTEGRITY, NOT safety. A signed app can still be Red."}
@@ -404,6 +457,13 @@ def _selftest() -> int:
     chk("hello-net (network, open) -> computed RED", risk(app_manifest(HELLONET).get("capabilities")) == "red")
     chk("risk is DERIVED: a manifest declaring network can NOT be green", risk({"network": {"justification": "x"}}) == "red")
     chk("fs_write -> at least yellow", risk({"fs_write": {"justification": "x", "paths": ["out"]}}) == "yellow")
+
+    # manifest string-safety (anti-injection) -- pure, runs everywhere
+    chk("manifest_safe accepts a clean manifest", manifest_safe({"app": "raven.sample.hello", "capabilities": {"fs_read": {"justification": "x"}}})[0])
+    chk("manifest_safe REJECTS an app id with a quote (control-plane injection)", not manifest_safe({"app": "x');alert(1)//", "capabilities": {}})[0])
+    chk("manifest_safe REJECTS an unknown/crafted capability key", not manifest_safe({"app": "a", "capabilities": {"fs_read'><img src=x>": {}}})[0])
+    chk("manifest_safe REJECTS a non-http(s)/unsafe pay_link", not manifest_safe({"app": "a", "capabilities": {}, "paid": {"currency": "USD", "pay_links": ["javascript:alert(1)"]}})[0])
+    chk("manifest_safe accepts the sample paid manifest (clean URLs)", manifest_safe({"app": "raven.sample.hellopaid", "capabilities": {"fs_read": {"justification": "x"}}, "paid": {"currency": "USD", "pay_links": ["https://example.com/pay/hello-paid"], "confirm_url": "http://127.0.0.1:8799/confirm"}})[0])
 
     if not available():
         print("  [skip] sign/verify keystone (cryptography bundled for the embedded python only)")

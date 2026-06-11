@@ -1,0 +1,19 @@
+# Pre-commit hooks for RAVEN. Install once:  pip install pre-commit && pre-commit install
+# Then every `git commit` is scanned for secrets BEFORE it can land.
+# Update hook versions:  pre-commit autoupdate
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+        name: gitleaks (block committing secrets)
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: detect-private-key      # refuses any PEM/private-key material
+      - id: check-added-large-files # stops the heavy vendored runtime sneaking in
+        args: ["--maxkb=5000"]
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-merge-conflict

@@ -60,6 +60,13 @@ button.primary:hover{background:#2f74e8}
 .gp-panel.gp-dragging{opacity:.97;box-shadow:0 18px 50px -12px #000,0 0 0 1px var(--accent2)}
 .gp-panel.gp-min{display:none}
 .gp-panel.gp-focus{box-shadow:0 24px 70px -18px #000,0 0 0 1px var(--accent2)}
+/* S-UI1 stage+rail: railed (non-stage open) windows are capped small + scroll; the staged one is tall. */
+.gp-panel.gp-rail{width:300px !important;height:180px !important;min-width:0 !important;max-width:300px !important;min-height:0 !important;overflow:auto;opacity:.96;resize:none}
+.gp-panel.gp-rail>h2{position:sticky;top:0;background:var(--panel);z-index:2}
+.gp-panel.gp-staged{box-shadow:0 24px 70px -22px #000,0 0 0 1px var(--bd2);height:auto !important;max-width:none}
+.tray button.stage{color:var(--tx);border-color:var(--accent2);background:#16202b}
+.tray button.stage::before{content:"\25C9";color:var(--accent);font-size:9px;margin-right:6px;vertical-align:middle}
+.gp-panel>h2 .gp-ctl button.gp-swap{color:var(--accent)}
 .gp-panel>h2 .gp-ctl{margin-left:auto;display:inline-flex;gap:6px}
 .gp-panel>h2 .gp-ctl button{padding:0 7px;font-size:13px;line-height:1.5;border-radius:6px;border:1px solid var(--bd2);
   background:var(--panel2);color:var(--mut);font-weight:700;cursor:pointer}
@@ -101,6 +108,22 @@ button.primary:hover{background:#2f74e8}
 
   <div class="grid">
 
+    <div class="card" id="buildCard">
+      <h2>Build <span class="tag">talk &rarr; build &rarr; preview</span></h2>
+      <div class="note">Describe what you want. RAVEN builds it, scrubs it, and renders it in the phone preview &mdash; contained, on your device. <b>Layer-1 scrub is the first net; the sandbox is the real net.</b></div>
+      <div class="chatbar" style="margin-top:8px">
+        <textarea id="buildInput" rows="2" placeholder="e.g. make me a habit tracker  /  a simple page that says Hello with a button"></textarea>
+        <button class="primary" id="buildBtn" onclick="buildSend()">Build</button>
+      </div>
+      <div class="hint" id="buildStatus" style="margin-top:6px">Preview starts blank. Type a request and press Build.</div>
+      <div style="display:flex;justify-content:center;margin-top:12px">
+        <div style="width:480px;height:853px;max-width:100%;border:10px solid #1b232d;border-radius:34px;background:#000;box-shadow:0 14px 50px -16px #000;overflow:hidden">
+          <iframe id="previewFrame" title="phone preview" sandbox="allow-scripts" style="width:100%;height:100%;border:0;background:#fff" src="about:blank"></iframe>
+        </div>
+      </div>
+      <div class="hint" style="margin-top:6px;color:var(--mut2)">Phone preview &middot; 480&times;853 &middot; sandboxed (opaque origin, no capability channel).</div>
+    </div>
+
     <div class="card chatpanel" id="chatCard">
       <h2>Chat <span class="tag" id="chatTag">talk to the local model</span></h2>
       <div class="chatlog" id="chatLog"><div class="empty">Say hi &mdash; this is where everything starts.</div></div>
@@ -117,6 +140,28 @@ button.primary:hover{background:#2f74e8}
       <div class="row"><button class="primary" id="detectBtn" onclick="detect()">&#10227; Detect local LLM</button>
         <span class="hint" id="detectStatus" style="margin:0"></span></div>
       <div id="detectResults" style="margin-top:8px"></div>
+      <div id="modelStatus" class="note" style="margin-top:10px">checking model…</div>
+      <div style="border-top:1px solid var(--bd);margin-top:10px;padding-top:10px">
+        <div style="font-size:12px;color:var(--mut);font-weight:650;text-transform:uppercase;letter-spacing:.6px">AI providers <span class="tag" style="text-transform:none;letter-spacing:0">connection manager</span></div>
+        <div class="note">Pick which model answers. LM Studio (local) plus any OpenAI-compatible keys (Gemini, OpenRouter, custom). One is active at a time; keys are sealed on disk, never shown in full.</div>
+        <div id="provList" style="margin:8px 0"><span class="hint">loading providers…</span></div>
+        <div style="border-top:1px dashed var(--bd);margin-top:8px;padding-top:8px">
+          <label>Add a provider</label>
+          <div class="row" style="gap:8px;margin:6px 0">
+            <select id="provPick" onchange="provPrefill()" style="flex:0 0 130px">
+              <option value="gemini">Gemini</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="custom">Custom</option>
+            </select>
+            <input id="provName" placeholder="name" value="Gemini" style="flex:0 0 110px">
+          </div>
+          <div class="row" style="gap:8px;margin:6px 0"><input id="provBase" placeholder="base URL" value="https://generativelanguage.googleapis.com/v1beta/openai"></div>
+          <div class="row" style="gap:8px;margin:6px 0"><input id="provModel" placeholder="model id (optional — uses a sane default)" value="gemini-2.5-flash"></div>
+          <div class="row" style="gap:8px;margin:6px 0"><input id="provKey" type="password" placeholder="paste API key" autocomplete="off"><button class="primary" id="provSaveBtn" onclick="addProvider()">Add</button></div>
+          <div class="hint" id="provCur" style="margin:0"></div>
+          <div class="note" id="provDisclosure" style="margin-top:6px;color:var(--mut2);font-style:italic"></div>
+        </div>
+      </div>
     </div>
 
     <div class="card" id="helloCard">
@@ -187,6 +232,55 @@ button.primary:hover{background:#2f74e8}
       <div class="out" id="signOut">&mdash;</div>
     </div>
 
+    <div class="card" id="shareCard">
+      <h2>Share over Tor <span class="tag">self-host &middot; .onion + QR</span></h2>
+      <div class="note">Publish a gate-passed app to a live <b>Tor .onion</b> served from THIS machine &mdash; hand someone the link or QR and they open it in a Tor browser. Only the sandboxed app surface (<span class="mono">/app/&hellip;</span> + <span class="mono">/api/app/call</span>) is exposed; grant / sign / install never leave your machine. A served app runs its <b>granted</b> capabilities reachable by anyone with the link &mdash; share trusted / low-capability (Green) apps. Up only while RAVEN runs. Tor transport, no cloud, no third party.</div>
+      <div class="row" style="gap:8px;margin:6px 0;align-items:center">
+        <select id="shareApp"><option value="">loading apps&hellip;</option></select>
+        <button class="primary" id="sharePubBtn" onclick="sharePublish()">Publish</button>
+        <button onclick="shareRefresh()">Refresh</button>
+      </div>
+      <div class="hint" id="shareProg" style="min-height:14px"></div>
+      <div style="margin:6px 0 2px"><button id="shareSplashToggle" onclick="shareToggleSplash()" style="font-size:12px;padding:5px 10px">&#9881; Add your own splash page</button></div>
+      <div id="shareSplashBox" style="display:none;margin:4px 0 6px">
+        <label style="margin:2px 0 4px">Splash page URL (a normal-web page that tells recipients to install a Tor browser; the .onion is appended after <span class="mono">#</span>). Default is example.com; point it at your own server if you like.</label>
+        <div class="row" style="gap:8px">
+          <input id="shareSplashUrl" type="text" placeholder="https://example.com/open" spellcheck="false">
+          <button onclick="shareSaveSplash()">Save</button>
+          <button onclick="shareResetSplash()" title="Back to the example.com default">Default</button>
+        </div>
+        <div class="hint" id="shareSplashHint" style="min-height:12px"></div>
+      </div>
+      <div id="shareList" style="margin-top:8px"><span class="hint">no live shares</span></div>
+    </div>
+
+    <div class="card" id="filesCard">
+      <h2>Files <span class="tag">Ravelets &middot; .rav save / open</span></h2>
+      <div class="note">A <b>Ravelet</b> (<span class="mono">.rav</span>) is your app as one signed file. <b>Save</b> writes the current app to a <span class="mono">.rav</span> (optionally password-locked for editing); <b>Open</b> verifies it and loads it back in, ready to play or host. The signature inside is the integrity &mdash; the <span class="mono">.rav</span> extension is only branding. <b>Play</b> needs no password (anyone can run a verified Ravelet); <b>Edit</b> needs the password. If you forget the password the file can't be recovered (real encryption, no backdoor). The password locks editing; the signature proves who made it &mdash; different protections.</div>
+      <div style="margin:8px 0 2px;font-weight:650;color:#cfe2ff">Save as .rav</div>
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+        <select id="filesApp" style="min-width:200px"><option value="">loading apps&hellip;</option></select>
+        <input id="filesPwd" type="password" placeholder="password (optional, locks editing)" style="min-width:200px">
+        <button class="primary" onclick="filesSave()">Save .rav</button>
+      </div>
+      <div class="hint" id="filesSaveHint" style="min-height:14px"></div>
+      <div style="margin:12px 0 2px;font-weight:650;color:#cfe2ff">Open a .rav</div>
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+        <input id="filesOpenPath" type="text" placeholder="path to a .rav file" style="min-width:280px" spellcheck="false">
+        <input id="filesOpenPwd" type="password" placeholder="password (only if Edit / sealed)" style="min-width:180px">
+        <button onclick="filesOpen()">Open</button>
+      </div>
+      <div class="hint" id="filesOpenHint" style="min-height:14px"></div>
+      <div class="out" id="filesOut" style="display:none;margin-top:8px"></div>
+    </div>
+
+    <div class="card" id="libCard">
+      <h2>Library <span class="tag">apps &middot; hosting &middot; auto-restore</span></h2>
+      <div class="note">Every app you have, and whether it&rsquo;s hosted. <b>Always hosted</b> = comes back up automatically on every restart. <b>Currently hosting</b> = up now (and auto-restores while marked). <b>Not hosting</b> = dormant. Hosted apps keep the <b>same</b> .onion address across restarts (persistent key, sealed to this machine). <b>Shared</b> = many apps under one onion; <b>Dedicated</b> = its own onion. Up only while RAVEN runs; the address survives restarts, the serving needs RAVEN running.</div>
+      <div class="row" style="margin:6px 0"><button onclick="libRefresh()">Refresh</button><span class="hint" id="libHint" style="margin:0"></span></div>
+      <div id="libList"><span class="hint">loading library&hellip;</span></div>
+    </div>
+
 
 
   </div>
@@ -195,7 +289,13 @@ button.primary:hover{background:#2f74e8}
 <script>
 function el(id){return document.getElementById(id)}
 function api(p,m,b){return fetch(p,{method:m||'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined}).then(function(r){return r.json()})}
-function esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML}
+function esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML.replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+// harg(): escape a value for use as a quoted argument INSIDE an inline on*="fn('...')" handler.
+// HTML entities are decoded before the handler's JS is parsed, so attribute-encoding alone does
+// NOT stop a quote breakout here -- we JS-escape (backslash) the quote/backslash/brackets, THEN
+// HTML-escape & and " for the attribute layer. (Server-side manifest validation also strips these
+// at the source; this is defense in depth.)
+function harg(s){return String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/</g,'\\x3c').replace(/>/g,'\\x3e').replace(/\r?\n/g,'\\n').replace(/&/g,'&amp;').replace(/"/g,'&quot;');}
 function setBadge(k,t){var b=el('badge');b.setAttribute('data-s',k);el('badgeTx').textContent=t}
 
 var ENDPOINT=null;
@@ -220,6 +320,54 @@ function useEndpoint(i){
   el('detectStatus').textContent='using '+d.provider+(d.model?(' · '+d.model):'');
   el('chatTag').textContent=(d.model||d.provider);
 }
+// U1: reflect the ACTIVE provider (remote key if configured, else auto-connected LM Studio).
+var PREFILLS={};
+function provPrefill(){
+  var k=el('provPick')?el('provPick').value:'custom'; var p=(PREFILLS[k]||{});
+  if(el('provName')) el('provName').value=p.name||'';
+  if(el('provBase')) el('provBase').value=p.base_url||'';
+  if(el('provModel')) el('provModel').value=p.model||'';
+  if(el('provCur')) el('provCur').textContent='';
+}
+function modelStatus(){
+  api('/api/model/list','POST',{}).then(function(r){
+    if(!r||!r.ok){ el('modelStatus').textContent='model status unavailable'; return; }
+    PREFILLS=r.prefills||{};
+    if(r.disclosure&&el('provDisclosure')) el('provDisclosure').textContent=r.disclosure;
+    var rows=r.rows||[];
+    var lst=el('provList');
+    if(lst){ lst.innerHTML=rows.map(function(x){
+      var st=x.state==='connected'?'<b style="color:var(--green)">connected ✓</b>':(x.state==='available'?'available':(x.state==='not_found'?'not found':esc(x.state)));
+      var meta=(x.kind==='local'?(x.model?(' · '+esc(x.model)):''):(' · '+esc(x.key_masked||'')+(x.model?(' · '+esc(x.model)):'')));
+      var btns=x.active?'<span class="hint" style="color:var(--green)">active</span> <button onclick="disconnectProvider()">Disconnect</button>':('<button class="primary" onclick="useProvider(\''+esc(x.id)+'\')">Use this</button>');
+      if(x.kind==='remote') btns+=' <button onclick="removeProvider(\''+esc(x.id)+'\')">Remove</button>';
+      return '<div class="note" style="display:flex;align-items:center;gap:8px;margin:4px 0"><div style="flex:1"><b>'+esc(x.name||x.id)+'</b> &middot; '+st+meta+'</div>'+btns+'</div>';
+    }).join(''); }
+    var ms=el('modelStatus'), a=r.active, sst=r.status||{};
+    if(a==='remote'){ var nm=(sst.name||'remote'); ms.innerHTML='Active: <b>'+esc(nm)+'</b> (remote key) — egress locked to its host'; setBadge('ok',nm); el('chatTag').textContent=nm; }
+    else if(a==='local'){ ms.innerHTML='Active: <b style="color:var(--green)">LM Studio ✓</b>'+(sst.model?(' · '+esc(sst.model)):''); setBadge('ok',(sst.model||'LM Studio')); el('chatTag').textContent=(sst.model||'LM Studio'); }
+    else { var note=(sst.note||'No model active — start LM Studio + load a model, or add a provider key.'); ms.innerHTML=esc(note); setBadge('warn','no model'); el('chatTag').textContent='no model'; }
+  }).catch(function(e){ el('modelStatus').textContent='model status error: '+e; });
+}
+function addProvider(){
+  var id=el('provPick')?el('provPick').value:'custom';
+  var name=el('provName')?el('provName').value:'', base=el('provBase')?el('provBase').value:'';
+  var key=el('provKey')?el('provKey').value:'', model=el('provModel')?el('provModel').value:'';
+  if(!key){ el('provCur').textContent='paste an API key first'; return; }
+  el('provSaveBtn').disabled=true; el('provCur').textContent='sealing…';
+  api('/api/model/add','POST',{id:id,name:name,base_url:base,api_key:key,model:model}).then(function(r){
+    el('provSaveBtn').disabled=false; if(el('provKey')) el('provKey').value='';
+    if(!r.ok){ el('provCur').textContent='error: '+(r.error||'could not add'); return; }
+    el('provCur').textContent='added '+(r.id||'')+' (sealed ✓)'; modelStatus();
+  }).catch(function(e){ el('provSaveBtn').disabled=false; el('provCur').textContent='error: '+e; });
+}
+function useProvider(id){ api('/api/model/use','POST',{id:id}).then(function(){ modelStatus(); }); }
+function removeProvider(id){ api('/api/model/remove','POST',{id:id}).then(function(){ modelStatus(); }); }
+function disconnectProvider(){ api('/api/model/disconnect','POST',{}).then(function(){ ENDPOINT=null; modelStatus(); }); }
+function clearProvider(){
+  api('/api/model/clear','POST',{}).then(function(){ ENDPOINT=null; modelStatus(); });
+}
+function reconnect(){ el('modelStatus').textContent='reconnecting…'; api('/api/model/connect','POST',{}).then(function(){ modelStatus(); }); }
 function hello(){
   el('helloOut').textContent='…';
   api('/api/hello?name='+encodeURIComponent(el('helloName').value)).then(function(r){ el('helloOut').textContent=r.message; });
@@ -251,7 +399,7 @@ function mcpRefresh(){
     if(!el('mcpTools'))return;
     if(!r.available){ el('mcpTools').innerHTML='<span class="hint">MCP host runs in the bundled app (launch RAVEN).</span>'; return; }
     el('mcpTools').innerHTML = (r.tools||[]).map(function(t){
-      return '<div class="row" style="justify-content:space-between"><span class="mono">'+esc(t.name)+(t.network?' <span class="hint" style="color:#e3a008">net</span>':'')+(t.state_changing?' <span class="hint">write</span>':'')+'</span><input type="checkbox" '+(t.enabled?'checked':'')+' style="width:auto" onchange="mcpToggle(\''+t.name+'\',this.checked)"></div>';
+      return '<div class="row" style="justify-content:space-between"><span class="mono">'+esc(t.name)+(t.network?' <span class="hint" style="color:#e3a008">net</span>':'')+(t.state_changing?' <span class="hint">write</span>':'')+'</span><input type="checkbox" '+(t.enabled?'checked':'')+' style="width:auto" onchange="mcpToggle(\''+harg(t.name)+'\',this.checked)"></div>';
     }).join('');
   }).catch(function(){});
   mcpRenderAudit();
@@ -283,7 +431,7 @@ function instRefresh(){
     var keys = (r && r.apps) ? Object.keys(r.apps) : [];
     if(!keys.length){ el('instList').innerHTML = '<span class="hint">No published apps yet (publish one first).</span>'; return; }
     el('instList').innerHTML = keys.map(function(k){ var a = r.apps[k]; var c = RISK_COLORS[a.risk] || '#9aa7b4';
-      return '<div class="row" style="justify-content:space-between"><span><b>' + esc(a.name || a.app) + '</b> <span class="hint" style="display:inline;color:' + c + '">' + esc(a.risk) + '</span></span><button onclick="instInstall(\'' + esc(a.app) + '\',false)">Install</button></div>';
+      return '<div class="row" style="justify-content:space-between"><span><b>' + esc(a.name || a.app) + '</b> <span class="hint" style="display:inline;color:' + c + '">' + esc(a.risk) + '</span></span><button onclick="instInstall(\'' + harg(a.app) + '\',false)">Install</button></div>';
     }).join('');
   }).catch(function(){ if(el('instList')) el('instList').innerHTML = '<span class="hint">registry unavailable</span>'; });
 }
@@ -294,17 +442,17 @@ function instDetail(appid, r){
   var d = el('instDetail'); if(!d) return; d.style.display = 'block';
   if(r.available === false){ d.innerHTML = '<div class="note">Install runs in the bundled app (launch RAVEN).</div>'; return; }
   if(r.refused){ d.innerHTML = '<div class="note" style="color:#ff8784"><b>REFUSED.</b> ' + esc(r.reason) + '</div>'; return; }
-  if(r.needs_confirm){ d.innerHTML = '<div class="note" style="color:#e3a008"><b>Unknown signer.</b> ' + esc(r.reason) + '<br><span class="mono">' + esc((r.verify || {}).signer_did || '') + '</span><br><button onclick="instInstall(\'' + esc(appid) + '\',true)">I trust this signer &mdash; install anyway</button></div>'; return; }
-  if(r.needs_voucher){ var pd = r.paid || {}; var price = fmtPrice(pd.amount_minor, pd.currency); var links = (pd.pay_links||[]).map(function(u){ return '<button onclick="payOut(\'' + esc(u) + '\')">Pay the developer</button>'; }).join(' '); var ru = (pd.roundup !== false) ? '<div class="hint">Price includes a round-up donation to RAVEN&rsquo;s developer, elected by this app&rsquo;s developer.</div>' : ''; var cu = pd.confirm_url ? ' <button onclick="instConfirm(\'' + esc(appid) + '\')">I paid &mdash; fetch my voucher</button>' : ''; d.innerHTML = '<div class="note" style="color:#cfe2ff"><b>Paid app &mdash; ' + esc(price) + '</b><br>Pay the developer directly, then redeem the unlock voucher.' + ru + '<div style="margin:6px 0">' + links + '</div><input id="vch_' + esc(appid) + '" placeholder="paste unlock voucher" style="margin:6px 0;width:78%"><button onclick="instRedeem(\'' + esc(appid) + '\')">Redeem</button>' + cu + '<div class="hint">RAVEN verifies the voucher was signed by this app&rsquo;s developer &mdash; it cannot verify money moved or mediate disputes. RAVEN is the lockbox, not the bank/escrow. Vouchers are bearer-style.</div></div>'; window.__sealedInstall = window.__sealedInstall || {}; window.__sealedInstall[appid] = r; return; }
-  if(r.needs_password){ d.innerHTML = '<div class="note" style="color:#e3a008"><b>Sealed app.</b> ' + esc(r.note || 'Enter the developer password to unseal its code (one time).') + '<br><input type="password" id="sealpw_' + esc(appid) + '" placeholder="developer password" style="margin:6px 0"><button onclick="instUnseal(\'' + esc(appid) + '\')">Unseal &amp; continue</button><div class="hint">A seal protects the code in transit + at rest &mdash; it is NOT DRM. To run, the code is unsealed on your machine; a legitimate user can recover it.</div></div>'; window.__sealedInstall = window.__sealedInstall || {}; window.__sealedInstall[appid] = r; return; }
+  if(r.needs_confirm){ d.innerHTML = '<div class="note" style="color:#e3a008"><b>Unknown signer.</b> ' + esc(r.reason) + '<br><span class="mono">' + esc((r.verify || {}).signer_did || '') + '</span><br><button onclick="instInstall(\'' + harg(appid) + '\',true)">I trust this signer &mdash; install anyway</button></div>'; return; }
+  if(r.needs_voucher){ var pd = r.paid || {}; var price = fmtPrice(pd.amount_minor, pd.currency); var links = (pd.pay_links||[]).map(function(u){ return '<button onclick="payOut(\'' + harg(u) + '\')">Pay the developer</button>'; }).join(' '); var ru = (pd.roundup !== false) ? '<div class="hint">Price includes a round-up donation to RAVEN&rsquo;s developer, elected by this app&rsquo;s developer.</div>' : ''; var cu = pd.confirm_url ? ' <button onclick="instConfirm(\'' + harg(appid) + '\')">I paid &mdash; fetch my voucher</button>' : ''; d.innerHTML = '<div class="note" style="color:#cfe2ff"><b>Paid app &mdash; ' + esc(price) + '</b><br>Pay the developer directly, then redeem the unlock voucher.' + ru + '<div style="margin:6px 0">' + links + '</div><input id="vch_' + esc(appid) + '" placeholder="paste unlock voucher" style="margin:6px 0;width:78%"><button onclick="instRedeem(\'' + harg(appid) + '\')">Redeem</button>' + cu + '<div class="hint">RAVEN verifies the voucher was signed by this app&rsquo;s developer &mdash; it cannot verify money moved or mediate disputes. RAVEN is the lockbox, not the bank/escrow. Vouchers are bearer-style.</div></div>'; window.__sealedInstall = window.__sealedInstall || {}; window.__sealedInstall[appid] = r; return; }
+  if(r.needs_password){ d.innerHTML = '<div class="note" style="color:#e3a008"><b>Sealed app.</b> ' + esc(r.note || 'Enter the developer password to unseal its code (one time).') + '<br><input type="password" id="sealpw_' + esc(appid) + '" placeholder="developer password" style="margin:6px 0"><button onclick="instUnseal(\'' + harg(appid) + '\')">Unseal &amp; continue</button><div class="hint">A seal protects the code in transit + at rest &mdash; it is NOT DRM. To run, the code is unsealed on your machine; a legitimate user can recover it.</div></div>'; window.__sealedInstall = window.__sealedInstall || {}; window.__sealedInstall[appid] = r; return; }
   if(!r.ok){ d.innerHTML = '<div class="note">' + esc(r.reason || 'install failed') + '</div>'; return; }
   var v = r.verify || {}; var c = RISK_COLORS[r.risk] || '#9aa7b4'; var caps = r.capabilities || {};
   var rows = Object.keys(caps).map(function(cap){ var spec = (caps[cap] || {}); var j = spec.justification || ''; var isPost = (cap === 'network' && (spec.methods || []).indexOf('POST') >= 0); var lbl = isPost ? ('Send data to ' + esc((spec.allowed_hosts || []).join(', '))) : esc(cap); var pnote = isPost ? ('<div class="hint">Lets the app POST data to those hosts &mdash; the gate limits WHERE and HOW MUCH it can send (SSRF/private addresses blocked; ' + (spec.max_body_bytes || 1048576) + '-byte cap), not WHAT it sends, so scope the hosts narrowly.</div>') : '';
-    return '<div class="row" style="align-items:flex-start;gap:8px;margin:4px 0"><input type="checkbox" id="grant_' + esc(cap) + '" style="width:auto;margin-top:3px" onchange="instGrant(\'' + esc(appid) + '\',\'' + esc(cap) + '\',this.checked)"><div><b>' + lbl + '</b> <span class="hint" style="display:inline">' + esc(j) + '</span>' + pnote + '</div></div>';
+    return '<div class="row" style="align-items:flex-start;gap:8px;margin:4px 0"><input type="checkbox" id="grant_' + esc(cap) + '" style="width:auto;margin-top:3px" onchange="instGrant(\'' + harg(appid) + '\',\'' + harg(cap) + '\',this.checked)"><div><b>' + lbl + '</b> <span class="hint" style="display:inline">' + esc(j) + '</span>' + pnote + '</div></div>';
   }).join('');
   d.innerHTML = '<div class="note">Verified: signature ' + (v.valid_signature ? '<span style="color:#3fb950">valid</span>' : '<span style="color:#f85149">INVALID</span>') + ' &middot; hash ' + (v.hash_matches ? 'matches' : 'MISMATCH') + ' &middot; risk <span style="color:' + c + '">' + esc(r.risk) + '</span><br><span class="mono">' + esc(v.signer_did || '') + '</span></div>' +
     '<label>Capabilities (OFF by default &mdash; tick to grant)</label>' + (rows || '<span class="hint">none declared</span>') +
-    '<div class="row" style="margin-top:10px"><button class="primary" onclick="instRun(\'' + esc(appid) + '\')">Run app (isolated)</button></div>' +
+    '<div class="row" style="margin-top:10px"><button class="primary" onclick="instRun(\'' + harg(appid) + '\')">Run app (isolated)</button></div>' +
     '<div class="hint">' + esc(v.note || '') + '</div>';
 }
 function instGrant(appid, cap, on){ api('/api/run/grant', 'POST', {app: appid, capability: cap, granted: on}); }
@@ -350,14 +498,251 @@ function trustRefresh(){
     el('trustList').innerHTML = apps.map(function(a){
       var grants = a.grants || {}; var caps = a.capabilities || {}; var c = RISK_COLORS[a.risk] || '#9aa7b4';
       var capRows = Object.keys(caps).map(function(cap){ var on = grants[cap] === true;
-        return '<div class="row" style="justify-content:space-between;margin:3px 0"><span class="mono">' + esc(cap) + ' ' + (on ? '<span style="color:#3fb950">granted</span>' : '<span class="hint" style="display:inline">not granted</span>') + '</span>' + (on ? '<button onclick="trustRevoke(\'' + esc(a.app) + '\',\'' + esc(cap) + '\')">Revoke</button>' : '') + '</div>';
+        return '<div class="row" style="justify-content:space-between;margin:3px 0"><span class="mono">' + esc(cap) + ' ' + (on ? '<span style="color:#3fb950">granted</span>' : '<span class="hint" style="display:inline">not granted</span>') + '</span>' + (on ? '<button onclick="trustRevoke(\'' + harg(a.app) + '\',\'' + harg(cap) + '\')">Revoke</button>' : '') + '</div>';
       }).join('');
-      return '<div class="note" style="color:#cfe2ff"><div class="row" style="justify-content:space-between"><b>' + esc(a.name || a.app) + '</b> <span><span class="hint" style="display:inline;color:' + c + '">' + esc(a.risk || '') + '</span>' + ((a.net_sends > 0) ? ' <span class="hint" style="display:inline">&middot; ' + a.net_sends + ' sends</span>' : '') + ' <button onclick="trustUninstall(\'' + esc(a.app) + '\')">Uninstall</button></span></div>' + capRows + '</div>';
+      return '<div class="note" style="color:#cfe2ff"><div class="row" style="justify-content:space-between"><b>' + esc(a.name || a.app) + '</b> <span><span class="hint" style="display:inline;color:' + c + '">' + esc(a.risk || '') + '</span>' + ((a.net_sends > 0) ? ' <span class="hint" style="display:inline">&middot; ' + a.net_sends + ' sends</span>' : '') + ' <button onclick="trustUninstall(\'' + harg(a.app) + '\')">Uninstall</button></span></div>' + capRows + '</div>';
     }).join('');
   }).catch(function(){ if(el('trustList')) el('trustList').innerHTML = '<span class="hint">unavailable</span>'; });
 }
 function trustRevoke(appid, cap){ api('/api/run/grant', 'POST', {app: appid, capability: cap, granted: false}).then(trustRefresh); }
 function trustUninstall(appid){ api('/api/run/uninstall', 'POST', {app: appid}).then(function(){ trustRefresh(); if(typeof instRefresh === 'function') instRefresh(); }); }
+
+// ===== Share over Tor (self-host) =====
+var SHARE_SPLASH_DEFAULT='https://example.com/open';
+function shareSplashUrl(){
+  try{ var v=localStorage.getItem('raven_splash_url'); if(v!==null) return v; }catch(e){}
+  return SHARE_SPLASH_DEFAULT;
+}
+function shareInviteLink(onionUrl){
+  // If a splash URL is set, recipients on a normal browser land there (it guides them to a Tor
+  // browser); the .onion app URL travels in the hash so it never hits a server log. Empty splash
+  // -> hand out the raw .onion (for people who already run Tor).
+  var sp=shareSplashUrl();
+  if(!sp) return onionUrl;
+  return sp + '#' + encodeURIComponent(onionUrl);
+}
+function shareToggleSplash(){
+  var box=el('shareSplashBox'); if(!box) return;
+  var show=box.style.display==='none';
+  box.style.display=show?'block':'none';
+  if(show){ var f=el('shareSplashUrl'); if(f){ f.value=shareSplashUrl(); } }
+}
+function shareSaveSplash(){
+  var f=el('shareSplashUrl'); if(!f) return;
+  var v=(f.value||'').trim();
+  if(v && !/^https?:\/\//i.test(v)){ el('shareSplashHint').textContent='enter a full URL starting with https://'; return; }
+  try{ localStorage.setItem('raven_splash_url', v); }catch(e){}
+  el('shareSplashHint').textContent = v ? ('saved — recipients will land at '+v) : 'cleared — links will be the raw .onion (Tor users only)';
+  shareRefresh();
+}
+function shareResetSplash(){
+  try{ localStorage.removeItem('raven_splash_url'); }catch(e){}
+  var f=el('shareSplashUrl'); if(f){ f.value=SHARE_SPLASH_DEFAULT; }
+  el('shareSplashHint').textContent='back to default ('+SHARE_SPLASH_DEFAULT+')';
+  shareRefresh();
+}
+function shareRefresh(){
+  api('/api/run/installed').then(function(r){
+    var sel=el('shareApp'); if(!sel) return;
+    var apps=(r&&r.installed)||[];
+    var cur=sel.value;
+    sel.innerHTML = apps.length? apps.map(function(a){
+      var risk=a.risk?(' ['+a.risk+']'):'';
+      return '<option value="'+esc(a.app)+'">'+esc(a.name||a.app)+risk+'</option>';
+    }).join('') : '<option value="">install an app first</option>';
+    if(cur) sel.value=cur;
+  });
+  api('/api/share/status').then(shareRender);
+}
+function shareRender(s){
+  var box=el('shareList'); if(!box) return;
+  var live=(s&&s.shares)||[];
+  if(!live.length){ box.innerHTML='<span class="hint">no live shares'+(s&&s.tor_running?' (tor running)':'')+'</span>'; return; }
+  box.innerHTML = live.map(function(sh,idx){
+    var invite=shareInviteLink(sh.url);
+    var raw=sh.url;
+    return '<div class="note" data-onion="'+esc(sh.onion)+'" data-invite="'+esc(invite)+'" data-raw="'+esc(raw)+'" style="color:#cfe2ff">'
+      + '<div style="font-weight:700;margin-bottom:4px">'+esc(sh.app)+' &middot; LIVE</div>'
+      + '<div class="small" style="color:#9aa7b4;margin-bottom:2px"><b>Open this in a Tor browser</b> (the address itself \u2014 works today, no setup):</div>'
+      + '<div class="onion mono" style="word-break:break-all;color:#7ee787">'+esc(raw)+'</div>'
+      + '<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">'
+      +   '<button class="primary" onclick="shareQR(this,true)">Show QR</button>'
+      +   '<button onclick="shareCopy(this,\'raw\')">Copy address</button>'
+      +   '<button onclick="shareStop(\''+esc(sh.onion)+'\')">Stop sharing</button>'
+      + '</div>'
+      + '<div class="qrbox" style="margin-top:8px"></div>'
+      + '<details style="margin-top:12px"><summary class="small" style="cursor:pointer;color:#9aa7b4">More sharing options (for people who don\'t have Tor yet \u2014 sends them to example.com to install one)</summary>'
+      +   '<div class="small" style="color:#9aa7b4;margin:8px 0 2px">Guide link (sends them to install a Tor browser, then opens the app):</div>'
+      +   '<div class="onion mono" style="word-break:break-all">'+esc(invite)+'</div>'
+      +   '<textarea readonly rows="4" style="width:100%;font-family:var(--mono);font-size:11px;color:#cfe2ff;background:#0b0e14;margin-top:6px" onclick="this.select()">'+esc(shareInviteMessage(invite,raw))+'</textarea>'
+      +   '<div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap">'
+      +     '<button onclick="shareQR(this,false)">QR (guide)</button>'
+      +     '<button onclick="shareCopy(this,\'invite\')">Copy guide link</button>'
+      +     '<button onclick="shareInvite(this)">Copy invite text</button>'
+      +     '<button onclick="shareSMS(this)">Send via text</button>'
+      +   '</div>'
+      + '</details>'
+      + '</div>';
+  }).join('');
+}
+function _shareCard(node){ return node && node.closest ? node.closest('.note') : null; }
+function sharePublish(){
+  var app=(el('shareApp')||{}).value||'';
+  if(!app){ el('shareProg').textContent='pick an installed app first'; return; }
+  var btn=el('sharePubBtn'); if(btn){ btn.disabled=true; }
+  el('shareProg').textContent='connecting to Tor and publishing your app… (this takes a few seconds the first time)';
+  api('/api/share/publish','POST',{app:app}).then(function(r){
+    if(btn){ btn.disabled=false; }
+    if(!r.ok){ el('shareProg').textContent='could not publish: '+esc(r.reason||r.error||'error'); return; }
+    el('shareProg').textContent='published live at '+r.onion;
+    shareRefresh();
+  }).catch(function(e){ if(btn){btn.disabled=false;} el('shareProg').textContent='publish error: '+e; });
+}
+function shareStop(onion){
+  api('/api/share/stop','POST',{onion:onion}).then(function(){ el('shareProg').textContent='stopped sharing '+onion; shareRefresh(); });
+}
+function _copyText(t, okmsg){
+  function done(){ el('shareProg').textContent=okmsg; }
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done,function(){ el('shareProg').textContent='copy failed — select the link manually'; }); }
+  else { el('shareProg').textContent='copy not supported here — select the link manually'; }
+}
+function shareCopy(node, which){
+  var c=_shareCard(node); if(!c) return;
+  var t = which==='raw' ? c.getAttribute('data-raw') : c.getAttribute('data-invite');
+  _copyText(t, which==='raw' ? 'raw .onion copied' : 'link copied');
+}
+function shareInviteMessage(invite, raw){
+  return 'I made an app you can try. It runs privately over the Tor network.\n\n'
+       + 'Open this link — it shows you how to install a free Tor browser, then opens the app:\n'+invite+'\n\n'
+       + '(Already have a Tor browser? Open this address in it directly:\n'+raw+' )';
+}
+function shareInvite(node){
+  var c=_shareCard(node); if(!c) return;
+  var invite=c.getAttribute('data-invite'), raw=c.getAttribute('data-raw');
+  var msg=shareInviteMessage(invite, raw);
+  _copyText(msg, 'invite text copied — paste it into a text or email');
+}
+function shareSMS(node){
+  var c=_shareCard(node); if(!c) return;
+  var invite=c.getAttribute('data-invite'), raw=c.getAttribute('data-raw');
+  // SMS body: a short note + the splash link (which guides install + opens the app). Keep it short;
+  // carriers truncate long SMS. The splash link itself carries the install + open logic.
+  var body='Try my app (runs privately over Tor). Open this — it helps you install a Tor browser, then opens the app: '+invite;
+  // sms: with a body works on iOS (sms:&body=) and Android (sms:?body=). Use ?body= which both accept widely.
+  var href='sms:?body='+encodeURIComponent(body);
+  el('shareProg').textContent='opening your messaging app…';
+  try{ window.location.href=href; }catch(e){ el('shareProg').textContent='could not open Messages — use Copy invite text instead'; }
+}
+function shareQR(node, direct){
+  var c=_shareCard(node); if(!c) return;
+  var box=c.querySelector('.qrbox'); if(!box) return;
+  if(box.innerHTML){ box.innerHTML=''; return; }
+  var data = direct ? c.getAttribute('data-raw') : c.getAttribute('data-invite');
+  box.innerHTML='<span class="hint">rendering QR…</span>';
+  fetch('/api/share/qr?data='+encodeURIComponent(data)).then(function(r){return r.text();}).then(function(svg){
+    box.innerHTML='<div style="background:#fff;display:inline-block;padding:8px;border-radius:8px;max-width:240px">'+svg+'</div>'
+      +'<div class="small" style="color:#9aa7b4;margin-top:4px">'+(direct?'Scan with a phone that already has a Tor browser \u2014 opens the app directly.':'Scan from any phone \u2014 opens a page that helps install a Tor browser. (Needs the splash page hosted.)')+'</div>';
+  }).catch(function(e){ box.innerHTML='<span class="hint">QR error: '+e+'</span>'; });
+}
+// ===== Files (Ravelet .rav) =====
+function filesRefresh(){
+  api('/api/run/installed').then(function(r){
+    var sel=el('filesApp'); if(!sel) return;
+    var apps=(r&&r.installed)||[]; var cur=sel.value;
+    sel.innerHTML = apps.length? apps.map(function(a){
+      var risk=a.risk?(' ['+a.risk+']'):'';
+      return '<option value="'+esc(a.app)+'" data-dir="'+esc(a.dir||'')+'">'+esc(a.name||a.app)+risk+'</option>';
+    }).join('') : '<option value="">install an app first</option>';
+    if(cur) sel.value=cur;
+  });
+}
+function filesSave(){
+  var sel=el('filesApp'); var opt=sel&&sel.selectedOptions?sel.selectedOptions[0]:null;
+  var appid=(sel||{}).value||''; var dir=opt?opt.getAttribute('data-dir'):'';
+  if(!appid||!dir){ el('filesSaveHint').textContent='pick an installed app first'; return; }
+  var pwd=(el('filesPwd')||{}).value||'';
+  var out=dir.replace(/[\\/]$/,'')+'\\..\\'+appid+'.rav';  // sibling of the app dir
+  el('filesSaveHint').textContent='saving '+appid+'.rav '+(pwd?'(password-locked)':'(signed, unlocked)')+'…';
+  api('/api/rav/save','POST',{app_dir:dir,out_path:out,password:pwd}).then(function(r){
+    if(!r.ok){ el('filesSaveHint').textContent='could not save: '+esc(r.error||r.reason||'error'); return; }
+    el('filesSaveHint').innerHTML='saved <b>'+esc(r.path)+'</b> ('+r.bytes+' bytes, '+(r.sealed?'password-locked':'unlocked')+')';
+    if(el('filesOpenPath')) el('filesOpenPath').value=r.path;
+  }).catch(function(e){ el('filesSaveHint').textContent='save error: '+e; });
+}
+function filesOpen(){
+  var path=(el('filesOpenPath')||{}).value||'';
+  if(!path){ el('filesOpenHint').textContent='enter the path to a .rav file'; return; }
+  var pwd=(el('filesOpenPwd')||{}).value||'';
+  el('filesOpenHint').textContent='verifying + opening…';
+  api('/api/rav/open','POST',{path:path,password:pwd}).then(function(r){
+    var box=el('filesOut'); box.style.display='block';
+    if(r.needs_password){ el('filesOpenHint').textContent='this Ravelet is password-locked for editing — enter the password to Edit (or it can still be played).'; box.textContent=''; return; }
+    if(r.error==='incorrect_password'){ el('filesOpenHint').textContent='incorrect password — nothing opened.'; box.textContent=''; return; }
+    if(r.needs_confirm){ el('filesOpenHint').textContent='unknown signer — review the did: '+esc(r.did); box.textContent=''; return; }
+    if(!r.ok){ el('filesOpenHint').textContent='refused: '+esc(r.reason||r.error||'verify failed'); box.textContent=JSON.stringify(r.verify||{},null,1); return; }
+    el('filesOpenHint').innerHTML='opened <b>'+esc(r.app)+'</b> &middot; verified &middot; risk '+esc(r.risk)+(r.can_edit?' &middot; <b>Edit</b> available':' &middot; Play only')+'. Now in Install &amp; run / Share over Tor.';
+    box.textContent='did: '+(r.did||'')+'\nsealed: '+r.sealed+'\nInstalled from Ravelet — play it (Install & run apps) or host it (Share over Tor).';
+    if(typeof trustRefresh==='function') trustRefresh();
+    if(typeof shareRefresh==='function') shareRefresh();
+  }).catch(function(e){ el('filesOpenHint').textContent='open error: '+e; });
+}
+// ===== Library (multi-app hosting) =====
+function libRefresh(){
+  api('/api/lib/list').then(function(r){
+    var box=el('libList'); if(!box) return;
+    var apps=(r&&r.apps)||[];
+    if(!apps.length){ box.innerHTML='<span class="hint">no installed apps yet</span>'; return; }
+    box.innerHTML = apps.map(function(a){
+      var sel='<select onchange="libSetHosting(\''+esc(a.app)+'\',this.value)">'
+        + '<option value="not"'+(a.hosting==='not'?' selected':'')+'>Not hosting</option>'
+        + '<option value="currently"'+(a.hosting==='currently'?' selected':'')+'>Currently hosting</option>'
+        + '<option value="always"'+(a.hosting==='always'?' selected':'')+'>Always hosted</option></select>';
+      var mode='<select onchange="libSetMode(\''+esc(a.app)+'\',this.value)">'
+        + '<option value="shared"'+(a.mode==='shared'?' selected':'')+'>Shared onion</option>'
+        + '<option value="dedicated"'+(a.mode==='dedicated'?' selected':'')+'>Dedicated onion</option></select>';
+      var dot=a.up?'<span style="color:#7ee787">&#9679; up</span>':'<span style="color:#6e7b8a">&#9675; down</span>';
+      var addr=a.up&&a.onion?('<div class="onion mono" style="word-break:break-all;color:#7ee787;margin-top:4px">'+esc(a.url||('http://'+a.onion))+'</div>'
+        + '<div class="row" style="gap:8px;margin-top:4px;flex-wrap:wrap">'
+        + '<button onclick="libCopy(\''+esc(a.url||('http://'+a.onion))+'\')">Copy address</button>'
+        + '<button onclick="libQR(\''+esc(a.url||('http://'+a.onion))+'\',this)">Show QR</button></div>'
+        + '<div class="qrbox" style="margin-top:6px"></div>') : '';
+      return '<div class="note" style="color:#cfe2ff">'
+        + '<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">'
+        +   '<b style="min-width:140px">'+esc(a.name||a.app)+'</b>'+(a.risk?'<span class="mono" style="color:#9aa7b4">['+esc(a.risk)+']</span>':'')+dot
+        + '</div>'
+        + '<div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap"><span class="hint" style="margin:0">Hosting:</span>'+sel+'<span class="hint" style="margin:0">Mode:</span>'+mode+'</div>'
+        + addr
+        + '</div>';
+    }).join('');
+  });
+}
+function libSetHosting(app, hosting){
+  el('libHint').textContent=hosting==='not'?('stopping '+app+'…'):('hosting '+app+' ('+hosting+')…');
+  api('/api/lib/set_hosting','POST',{app:app,hosting:hosting}).then(function(r){
+    el('libHint').textContent=r.ok?('saved: '+app+' → '+hosting):('error: '+esc(r.error||'?'));
+    setTimeout(libRefresh, 600);
+  });
+}
+function libSetMode(app, mode){
+  el('libHint').textContent='switching '+app+' to '+mode+' onion…';
+  api('/api/lib/set_mode','POST',{app:app,mode:mode}).then(function(r){
+    el('libHint').textContent=r.ok?(app+' → '+mode):('error: '+esc(r.error||'?'));
+    setTimeout(libRefresh, 600);
+  });
+}
+function libCopy(t){ try{ navigator.clipboard.writeText(t); el('libHint').textContent='address copied'; }catch(e){ el('libHint').textContent='copy failed'; } }
+function libQR(data, btn){
+  var box=btn&&btn.closest('.note')?btn.closest('.note').querySelector('.qrbox'):null; if(!box) return;
+  if(box.innerHTML){ box.innerHTML=''; return; }
+  box.innerHTML='<span class="hint">rendering QR…</span>';
+  fetch('/api/share/qr?data='+encodeURIComponent(data)).then(function(r){return r.text();}).then(function(svg){
+    box.innerHTML='<div style="background:#fff;display:inline-block;padding:8px;border-radius:8px;max-width:220px">'+svg+'</div>';
+  }).catch(function(e){ box.innerHTML='<span class="hint">QR error: '+e+'</span>'; });
+}
+try{ libRefresh(); }catch(e){}
+try{ filesRefresh(); }catch(e){}
+try{ shareRefresh(); }catch(e){}
+
 
 /* ===== window manager (ported from the One-Shotter console; generalized + createWindow) ===== */
 (function(){
@@ -390,13 +775,57 @@ function trustUninstall(appid){ api('/api/run/uninstall', 'POST', {app: appid}).
     if(!s.open){p.classList.add('gp-min');return;}
     p.classList.remove('gp-min');p.style.left=s.left+'px';p.style.top=s.top+'px';
     if(s.width)p.style.width=s.width+'px';if(s.height)p.style.height=s.height+'px';}
-  function applyAll(){panels().forEach(applyOne);updateCanvas();renderTray();}
+  // ----- Stage + Rail layout (S-UI1): one big STAGE window (right), the rest small on the LEFT RAIL.
+  // Trayed windows (open:false) stay hidden. Reuses st()/open + absolute positioning; additive.
+  var STAGE=null;                 // pid of the window on the main stage (null until set)
+  var STAGE_MODE=true;            // when true, layoutZones() arranges open windows into stage+rail
+  var RAIL_W=300, RAIL_H=180, GAPZ=16;   // rail slot: uniform width + height + gap
+  function stagedPanel(){ return STAGE? byId(STAGE): null; }
+  function railPanels(){ return openPanels().filter(function(p){return pid(p)!==STAGE;}); }
+  function ensureStage(){
+    // a valid stage = an OPEN panel; if none/closed, promote the first open one.
+    var sp=STAGE?byId(STAGE):null;
+    if(!sp || !isOpen(sp)){ var o=openPanels(); STAGE=o.length?pid(o[0]):null; }
+  }
+  function layoutZones(){
+    if(!STAGE_MODE) return;
+    ensureStage();
+    var W=cw(); var railX=0, stageX=RAIL_W+GAPZ, stageW=Math.max(360, W-RAIL_W-GAPZ);
+    // RAIL: uniform fixed-size slots (same width AND height) stacked down the left; content
+    // scrolls inside each slot. Step by a CONSTANT so every parked tile is identical + evenly spaced.
+    var y=0;
+    railPanels().forEach(function(p){
+      p.style.width=RAIL_W+'px'; p.style.height=RAIL_H+'px'; st(p).width=RAIL_W; st(p).height=RAIL_H;
+      st(p).left=railX; st(p).top=y; p.style.left=railX+'px'; p.style.top=y+'px';
+      y += RAIL_H + GAPZ;
+    });
+    // STAGE: fill the stage WIDTH; height is content-driven (clear any leftover fixed height so the
+    // working tile sizes to its own content, no forced empty space).
+    var sp=stagedPanel();
+    if(sp){ sp.style.width=stageW+'px'; sp.style.height='auto'; st(sp).width=stageW; st(sp).height=0;
+      st(sp).left=stageX; st(sp).top=0; sp.style.left=stageX+'px'; sp.style.top='0px'; sp.style.zIndex=(++topZ); }
+    // tag classes so the rail/staged CSS applies
+    panels().forEach(function(p){ p.classList.remove('gp-rail','gp-staged');
+      if(!isOpen(p)) return; if(pid(p)===STAGE){ p.classList.add('gp-staged'); } else { p.classList.add('gp-rail'); } });
+  }
+  // Move a window onto the stage; the previous stage window drops to the rail (the swap).
+  window.wsStage=function(id){var p=byId(id);if(!p)return; st(p).open=true; STAGE=id; applyAll(); saveSoon();};
+  // Send the staged window to the rail (promotes another open window to the stage).
+  window.wsRail=function(id){var p=byId(id);if(!p)return; st(p).open=true;
+    if(STAGE===id){ var others=openPanels().filter(function(x){return pid(x)!==id;}); STAGE=others.length?pid(others[0]):null; }
+    applyAll(); saveSoon();};
+  // Context-aware: if it's the stage -> rail it; else -> stage it (the one-button swap).
+  window.wsRailStage=function(id){ if(STAGE===id){ window.wsRail(id); } else { window.wsStage(id); } };
+  function applyAll(){panels().forEach(applyOne);layoutZones();updateCanvas();renderTray();}
   function byId(id){return panels().filter(function(p){return pid(p)===id;})[0];}
   function renderTray(){var tray=document.getElementById('tray');if(!tray)return;
-    tray.innerHTML='<span class="traylbl">Tray</span>'+panels().map(function(p){var o=isOpen(p);
-      return '<button class="'+(o?'open':'min')+'" onclick="wsToggle(\''+pid(p)+'\')" title="'+(o?'minimize ':'restore ')+esc(label(p))+'">'+esc(label(p))+'</button>';}).join('');}
+    // Tray shows ALL windows. Click a TRAYED (closed) one -> it goes to the STAGE (prev stage -> rail).
+    // Click an OPEN one -> minimize it to the tray (the close/hide). Staged one is marked.
+    tray.innerHTML='<span class="traylbl">Tray</span>'+panels().map(function(p){var o=isOpen(p);var on=(pid(p)===STAGE);
+      var act=o?('wsMinimize(\''+pid(p)+'\')'):('wsStage(\''+pid(p)+'\')');
+      return '<button class="'+(o?'open':'min')+(on?' stage':'')+'" onclick="'+act+'" title="'+(o?'send to tray ':'open on stage ')+esc(label(p))+'">'+esc(label(p))+'</button>';}).join('');}
   function saveSoon(){if(!BOOTED)return;if(SAVE_T)clearTimeout(SAVE_T);SAVE_T=setTimeout(saveNow,500);}
-  function saveNow(){var blob={panels:{},chat:CHAT};panels().forEach(function(p){var s=st(p);
+  function saveNow(){var blob={panels:{},chat:CHAT,stage:STAGE};panels().forEach(function(p){var s=st(p);
     blob.panels[pid(p)]={left:s.left,top:s.top,width:Math.round(p.offsetWidth),height:Math.round(p.offsetHeight),open:!!s.open};});
     try{api('/api/ui_state','POST',blob);}catch(_){}}
   window.wsToggle=function(id){var p=byId(id);if(!p)return;
@@ -413,9 +842,11 @@ function trustUninstall(appid){ api('/api/run/uninstall', 'POST', {app: appid}).
     var x=0,y=0,rh=0,W=cw();open.forEach(function(p){var w=p.offsetWidth,h=p.offsetHeight;
       if(x+w>W){x=0;y+=rh+GRID;rh=0;}placeAt(p,x,y);x+=w+GRID;rh=Math.max(rh,h);});updateCanvas();saveSoon();};
   function addControls(p){var h=p.querySelector('h2');if(!h||h.querySelector('.gp-ctl'))return;
-    var c=document.createElement('span');c.className='gp-ctl';
-    c.innerHTML='<button title="focus / solo" onclick="event.stopPropagation();wsFocus(\''+pid(p)+'\')">&#10530;</button>'
-      +'<button title="minimize to tray" onclick="event.stopPropagation();wsMinimize(\''+pid(p)+'\')">&#8211;</button>';
+    var c=document.createElement('span');c.className='gp-ctl';var id=pid(p);
+    // Three buttons: Rail<->Stage swap (left), Maximize/stage (mid), Send to tray/hide (right).
+    c.innerHTML='<button class="gp-swap" title="swap: stage <-> rail" onclick="event.stopPropagation();wsRailStage(\''+id+'\')">&#8646;</button>'
+      +'<button title="bring to main stage" onclick="event.stopPropagation();wsStage(\''+id+'\')">&#9974;</button>'
+      +'<button title="send to tray (hide)" onclick="event.stopPropagation();wsMinimize(\''+id+'\')">&#9472;</button>';
     h.appendChild(c);}
   function makeDraggable(p){var h=p.querySelector('h2');if(!h)return;
     h.addEventListener('pointerdown',function(e){if(e.button!==0)return;
@@ -450,10 +881,19 @@ function trustUninstall(appid){ api('/api/run/uninstall', 'POST', {app: appid}).
     if(!s.width)s.width=Math.round(r.width)||360;if(!s.height)s.height=Math.round(r.height)||120;
     s.left=snap(Math.max(0,r.left-gr.left));s.top=snap(Math.max(0,r.top-gr.top));});}
   function freshDefault(){
-    panels().forEach(function(p){st(p).open=(label(p).toLowerCase().indexOf('chat')>=0);});
+    // Open Chat AND the headline "Share over Tor" window by default; everything else to the tray.
+    panels().forEach(function(p){var L=label(p).toLowerCase();st(p).open=(L.indexOf('chat')>=0||L.indexOf('share')>=0);});
+    var share=panels().filter(function(p){return label(p).toLowerCase().indexOf('share')>=0;})[0];
     var chat=panels().filter(function(p){return label(p).toLowerCase().indexOf('chat')>=0;})[0];
-    if(chat){var w=Math.min(Math.max(chat.offsetWidth,560),cw()-40);chat.style.width=w+'px';st(chat).width=w;placeAt(chat,(cw()-w)/2,20);chat.style.zIndex=(++topZ);}}
+    var y=20;
+    if(share){var ws=Math.min(Math.max(share.offsetWidth,640),cw()-40);share.style.width=ws+'px';st(share).width=ws;placeAt(share,(cw()-ws)/2,y);share.style.zIndex=(++topZ);y+=share.offsetHeight+20;}
+    if(chat){var w=Math.min(Math.max(chat.offsetWidth,560),cw()-40);chat.style.width=w+'px';st(chat).width=w;placeAt(chat,(cw()-w)/2,y);chat.style.zIndex=(++topZ);}
+    // S-UI1: open MORE windows by default (so the rail is useful) and stage the headline one.
+    panels().forEach(function(p){var L=label(p).toLowerCase();
+      if(L.indexOf('files')>=0||L.indexOf('install & run')>=0||L.indexOf('installed apps')>=0||L.indexOf('local model')>=0) st(p).open=true;});
+    STAGE = (share?pid(share):(chat?pid(chat):(openPanels()[0]?pid(openPanels()[0]):null)));}
   function restore(state){var pj=state.panels||{};panels().forEach(function(p){var id=pid(p),s=pj[id];
+    if(state.stage!==undefined) STAGE=state.stage;
     if(s){var t=st(p);t.left=s.left||0;t.top=s.top||0;t.width=s.width||t.width;t.height=s.height||t.height;t.open=(s.open!==false);}});
     if(state.chat&&state.chat.messages)CHAT=state.chat;}
 
@@ -485,6 +925,26 @@ function trustUninstall(appid){ api('/api/run/uninstall', 'POST', {app: appid}).
 })();
 
 // on load: auto-detect so the badge + chat reflect reality, and sync the capability toggles
-detect(); capRefresh(); mcpRefresh(); instRefresh(); trustRefresh();
+// U2: talk-to-build. Routes the request to /api/build (model -> scrub -> contained preview).
+window.buildSend=function(){
+  var inp=document.getElementById('buildInput'); if(!inp) return;
+  var req=(inp.value||'').trim(); if(!req) return;
+  var st=document.getElementById('buildStatus'), btn=document.getElementById('buildBtn');
+  if(btn) btn.disabled=true;
+  if(st) st.textContent='Building\u2026 (model \u2192 scrub \u2192 preview)';
+  api('/api/build','POST',{request:req}).then(function(r){
+    if(btn) btn.disabled=false;
+    var fr=document.getElementById('previewFrame');
+    if(r && r.ok && r.state==='built'){
+      if(fr) fr.src=r.url+'?t='+Date.now();
+      if(st) st.innerHTML='Built \u2713 &mdash; '+esc(r.name||r.category||'ravelet')+' ('+(r.attempts||1)+' attempt'+((r.attempts||1)>1?'s':'')+', scrub passed, rendered contained)';
+    } else {
+      if(fr) fr.src='about:blank';
+      if(st) st.innerHTML='Couldn\u2019t build &mdash; '+esc((r&&r.error)||'unknown error');
+    }
+  }).catch(function(e){ if(btn) btn.disabled=false; if(st) st.textContent='Build error: '+e; });
+};
+document.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&e.target&&e.target.id==='buildInput'){e.preventDefault();window.buildSend();}});
+detect(); capRefresh(); mcpRefresh(); instRefresh(); trustRefresh(); modelStatus();
 </script>
 </body></html>

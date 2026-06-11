@@ -75,6 +75,7 @@ PROBES = {
     "/api/cap/grants":   {"check": lambda s, o, t: s == 200 and isinstance(o, dict) and "grants" in o},
     "/api/echo":         {"b": {"probe": 123}, "check": lambda s, o, t: s == 200 and o.get("you_sent") == {"probe": 123}},
     "/api/chat":         {"b": {"message": "ping"}, "needs_model": True},
+    "/api/build":        {"b": {"request": "a simple page that says Hello and has a button"}, "needs_model": True},
     "/api/cap/grant":    {"b": {"capability": "fs_write", "granted": True},
                           "check": lambda s, o, t: s == 200 and o.get("ok") is True and "grants" in o},
     "/api/cap/fs_write": {"b": {"path": "out/route_probe.txt", "data": "rs"},
@@ -104,6 +105,18 @@ PROBES = {
     "/api/run/uninstall":{"b": {"app": "raven.sample.__nope__"}, "check": lambda s, o, t: s == 200 and isinstance(o, dict)},
     "/api/run/close":    {"b": {"token": "nope"}, "check": lambda s, o, t: s == 200 and isinstance(o, dict)},
     "/api/app/call":     {"b": {"token": "x", "op": "fs_read", "args": {}}, "check": lambda s, o, t: s == 200 and isinstance(o, dict) and ("ok" in o or "error" in o)},
+    # ---- S1+S2 self-host / share routes ----
+    "/api/share/status": {"check": lambda s, o, t: s == 200 and isinstance(o, dict) and "shares" in o},
+    "/api/share/qr":     {"q": "data=http://probe.onion/", "check": lambda s, o, t: s == 200 and "<svg" in (t or "").lower()},
+    "/share/land":       {"q": "u=http%3A%2F%2Fprobe.onion%2Fapp%2Fx%2Findex.html", "check": lambda s, o, t: s == 200 and "RAVEN" in (t or "") and "Tor" in (t or "")},
+    "/api/share/publish":{"b": {"app": "raven.sample.__nope__"}, "check": lambda s, o, t: s == 200 and isinstance(o, dict) and ("ok" in o or "error" in o)},
+    "/api/share/stop":   {"b": {"onion": "nope.onion"}, "check": lambda s, o, t: s == 200 and isinstance(o, dict) and ("ok" in o or "error" in o)},
+    "/api/share/stop_all":{"check": lambda s, o, t: s == 200 and isinstance(o, dict) and "ok" in o},
+    # ---- S-RAV: Ravelet (.rav) routes ----
+    "/api/rav/save":     {"b": {"app_dir": "sample_apps/hello-name", "out_path": "_capdemo_app/_routeprobe.rav"},
+                          "check": lambda s, o, t: s == 200 and isinstance(o, dict) and ("ok" in o or "error" in o)},
+    "/api/rav/inspect":  {"b": {"path": "_nope_.rav"}, "check": lambda s, o, t: s == 200 and isinstance(o, dict) and ("ok" in o or "error" in o)},
+    "/api/rav/open":     {"b": {"path": "_nope_.rav"}, "check": lambda s, o, t: s == 200 and isinstance(o, dict) and ("ok" in o or "error" in o)},
 }
 
 

@@ -1,37 +1,100 @@
-﻿# ---- RAVEN .gitignore ----
-# Heavy vendored runtime — rebuilt/fetched by setup, NOT source (GitHub rejects >100MB files)
+# ============================================================
+#  RAVEN .gitignore
+#  Goal: NEVER publish secrets, private keys, runtime state, or
+#  the heavy vendored runtime. Source only.
+# ============================================================
+
+# ---- Secrets / private keys (NEVER commit) -----------------
+# The Ed25519 signing identity + anything PEM/key-shaped.
+raven_signing_key.pem
+*.pem
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+secrets.json
+credentials.json
+
+# ---- Heavy vendored runtime (rebuilt/fetched by setup) -----
+# GitHub rejects >100MB files; these are not source.
 .browsers/
 python-embed/
 libs/
 wheels/
+.venv/
+venv/
 
-# Runtime state — created at run time, machine-specific, may hold local data
+# ---- Runtime state (machine-specific; may hold local data) -
 grants.json
 ui_state.json
 .setup_done
-
-# Python bytecode
-__pycache__/
-*.pyc
-*.pyo
-
-# Logs / scratch
-*.log
-
-# OS / editor junk
-Thumbs.db
-desktop.ini
-.DS_Store
-
-# Capability/route test-probe scratch
-_capdemo_app/
+apps/
+registry/
 mcp_policy.json
 mcp_audit.json
-_mcp_work/
-raven_signing_key.pem
-registry/
-apps/
 net_audit.json
 voucher_log.json
 redeem_audit.json
 gate_feed.json
+_capdemo_app/
+_mcp_work/
+
+# ---- Sealed-store temp + signed-component artifacts ---------
+*.sealtmp
+components.sig
+
+# ---- Internal dev notes (leak local paths / infra; not for public) ----
+HANDOVER-NEXT-SESSION.md
+DOGFOOD-LEARNINGS-*.md
+MEMORY.md
+RAVEN_gitignore_NEW.txt
+
+# ---- Python bytecode ---------------------------------------
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# ---- Logs / scratch / temp ---------------------------------
+*.log
+*.tmp
+.mounttest.tmp
+*.bak
+
+# ---- OS / editor junk --------------------------------------
+Thumbs.db
+desktop.ini
+.DS_Store
+.idea/
+.vscode/
+
+# ---- Tor runtime state (regenerated each run; keys/logs/onion descriptors) ----
+.tor_data/
+
+# S-LIB: per-app hosting state (runtime; regenerated)
+library.json
+
+# ---- PUB-1: keep private/runtime/backup files out of the public repo ----
+model_provider.json
+model_providers.json
+model_active.json
+*.u1bak.*
+*.u2bak.*
+*.u1abak.*
+*.u2abak.*
+*.s1bak.*
+*bak.[0-9]*
+*_LEARNINGS.md
+U1_LEARNINGS.md
+U1A_LEARNINGS.md
+U2_LEARNINGS.md
+S_PERSIST_LIB_LEARNINGS.md
+PUB_0_AUDIT.md
+PUB_1_LEARNINGS.md
+HARDENING-REPORT.md
+RAVEN_session_docs_*/
+RAVEN_session_docs_*.zip
+
+LICENSE.proprietary.bak
+

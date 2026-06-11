@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 ROOT = Path(__file__).resolve().parent
 
 COMPONENTS_JSON = "components.json"     # baked into slim at pack time; the trust root
-FETCH_STATE_DIR = ".fetch_state"       # per-component <name>.done markers (records verified hash)
+FETCH_STATE_DIR = ".fetch_state", ".tor_data"       # per-component <name>.done markers (records verified hash)
 FETCH_TMP_DIR = ".fetch_tmp"           # in-progress .part downloads + unpack staging
 ARCHIVE_SUFFIX = ".rvncomp.zip"        # deterministic component archive
 SCHEMA_VERSION = 1

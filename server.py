@@ -32,6 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import local_llm
 import llm_chat
+import raven_model
+import raven_build
 import capabilities
 import ui_state
 import mcp_runtime
@@ -39,6 +41,9 @@ import raven_sign
 import raven_run
 import gate_feed
 import gauntlet
+import raven_share
+import raven_rav
+import raven_library
 
 ROOT = Path(__file__).resolve().parent
 import sealed_store
@@ -178,6 +183,31 @@ class Handler(BaseHTTPRequestHandler):
         ctype = {"css": "text/css", "js": "application/javascript", "json": "application/json"}.get(f.suffix.lstrip("."), "application/octet-stream")
         return self._send(200, data, ctype)
 
+    def _host_ok(self):
+        # DNS-rebinding defense: a browser tricked into resolving an attacker domain to
+        # 127.0.0.1 still sends that domain in the Host header. RAVEN's control plane grants
+        # capabilities, so we accept ONLY loopback Host values (any port). A rebound request
+        # carries Host: evil.com -> refused here, BEFORE _guard_management/Origin checks (which
+        # a same-origin-after-rebind request would otherwise slip past). Loopback binding alone
+        # does not stop this; Host validation does. (2025 best practice for localhost servers.)
+        raw = (self.headers.get("Host") or "").strip()
+        if not raw:
+            return False
+        if raw.startswith("["):                      # bracketed IPv6, e.g. [::1]:8770
+            host = raw[1:raw.index("]")] if "]" in raw else raw[1:]
+        elif raw.count(":") == 1:                    # host:port
+            host = raw.rsplit(":", 1)[0]
+        else:                                        # bare host or bare IPv6 (::1)
+            host = raw
+        return host.strip().lower() in ("127.0.0.1", "localhost", "::1")
+
+    def _guard_host(self):
+        if not self._host_ok():
+            self._send(403, {"ok": False, "error": "bad_host",
+                             "detail": "RAVEN serves loopback only; unexpected Host header refused (DNS-rebinding guard)."})
+            return True
+        return False
+
     def _is_app_context(self):
         # Headers the BUNDLED Chromium sets on every request and a framed (opaque-origin)
         # web app CANNOT forge or override -> our unforgeable "this came from a running app" signal.
@@ -201,6 +231,8 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_OPTIONS(self):
+        if self._guard_host():
+            return
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
@@ -213,12 +245,27 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         p = u.path
         try:
+            if self._guard_host():
+                return
             if self._guard_management(p):
                 return
             if p in ("/", "/index.html"):
                 return self._send(200, _page(), "text/html; charset=utf-8")
             if p == "/api/gate/feed":
                 return self._json({"feed": gate_feed.tail(150), "stats": gate_feed.stats()})
+            if p == "/api/share/status":
+                return self._json(raven_share.SHARES.status())
+            if p == "/api/lib/list":
+                return self._json(raven_library.list_library())
+            if p == "/api/share/qr":
+                data = parse_qs(u.query).get("data", [""])[0]
+                return self._send(200, raven_share.qr_svg(data), "image/svg+xml")
+            if p == "/share/land":
+                try:
+                    html = (ROOT / "share_landing.html").read_text(encoding="utf-8")
+                except Exception as _e:
+                    html = "<h1>RAVEN share</h1><p>landing page missing</p>"
+                return self._send(200, html, "text/html; charset=utf-8")
             if p.startswith("/app/"):
                 return self._serve_app(p)
             if p == "/api/ping":
@@ -232,6 +279,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(tool_hello(name))
             if p == "/api/detect":
                 return self._json(local_llm.detect())
+            if p == "/api/model/status":
+                return self._json(raven_model.status())
             # -----------------------------------
 
             # ---- RAVEN capability runtime (inbound) — demo/exercise routes ----
@@ -269,16 +318,18 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         body = _read_body(self)
         try:
+            if self._guard_host():
+                return
             if self._guard_management(p):
                 return
             # ---- ADD YOUR POST ROUTES HERE ----
             if p == "/api/echo":
                 return self._json(tool_echo(body))
             if p == "/api/chat":
-                return self._json(llm_chat.chat_turn(
-                    body.get("message", ""), body.get("history", []),
-                    system=body.get("system"), base_url=body.get("base_url"),
-                    model=body.get("model"), api_key=body.get("api_key")))
+                # U1: route through raven_model -> active provider (remote key if configured,
+                # else auto-connected LM Studio) with the model-agnostic system prompt prepended.
+                return self._json(raven_model.chat_active(
+                    body.get("message", ""), body.get("history", [])))
             # ------------------------------------
 
             # ---- RAVEN capability runtime (inbound) — demo/exercise routes ----
@@ -339,6 +390,56 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(raven_run.close_token(body.get("token")))
             if p == "/api/app/call":
                 return self._appjson(raven_run.app_call(body.get("token"), body.get("op"), body.get("args") or {}))
+            if p == "/api/share/publish":
+                return self._json(raven_share.SHARES.publish(body.get("app")))
+            if p == "/api/share/stop":
+                return self._json(raven_share.SHARES.stop(body.get("onion")))
+            if p == "/api/share/stop_all":
+                return self._json(raven_share.SHARES.stop_all())
+            if p == "/api/rav/save":
+                # Save the active/installed app as a .rav Ravelet (C3 sign + optional C7 password seal).
+                return self._json(raven_rav.pack_rav(body.get("app_dir"), body.get("out_path"), seal_password=(body.get("password") or None)))
+            if p == "/api/rav/inspect":
+                return self._json(raven_rav.inspect_rav(body.get("path")))
+            if p == "/api/rav/open":
+                # Verify (sig+hash) BEFORE anything runs; unseal iff sealed+password; install.
+                return self._json(raven_rav.open_rav(body.get("path"), password=(body.get("password") or None), confirm_unknown=bool(body.get("confirm_unknown"))))
+            if p == "/api/lib/set_hosting":
+                return self._json(raven_library.set_hosting(body.get("app"), body.get("hosting")))
+            if p == "/api/lib/set_mode":
+                return self._json(raven_library.set_mode(body.get("app"), body.get("mode")))
+            if p == "/api/lib/host":
+                return self._json(raven_library.host_app(body.get("app")))
+            if p == "/api/lib/unhost":
+                return self._json(raven_library.unhost_app(body.get("app")))
+            if p == "/api/model/set":
+                # Save a remote provider (base_url + key); the key is sealed at rest (C6).
+                return self._json(raven_model.save_remote_provider(
+                    body.get("name"), body.get("base_url"), body.get("api_key")))
+            if p == "/api/model/clear":
+                return self._json(raven_model.clear_remote_provider())
+            if p == "/api/model/connect":
+                # Manual reconnect: probe + verify LM Studio on demand.
+                return self._json(raven_model.connect_lmstudio())
+            if p == "/api/model/list":
+                # U1-A: the connection-manager snapshot (LM Studio + saved remotes + active).
+                return self._json(raven_model.status())
+            if p == "/api/model/add":
+                # Add/update a named remote provider (sealed). id: gemini|openrouter|custom|...
+                return self._json(raven_model.add_provider(
+                    body.get("id"), body.get("name"), body.get("base_url"),
+                    body.get("api_key"), body.get("model")))
+            if p == "/api/model/remove":
+                return self._json(raven_model.remove_provider(body.get("id")))
+            if p == "/api/model/use":
+                # Make a provider the explicit active one (id, or "lmstudio").
+                return self._json(raven_model.set_active(body.get("id")))
+            if p == "/api/model/disconnect":
+                return self._json(raven_model.disconnect())
+            if p == "/api/build":
+                # U2: talk-to-build. model -> scrub (Layer 1) -> contained preview (the cage).
+                return self._json(raven_build.build_and_preview(
+                    body.get("request", ""), body.get("history", [])))
             # -------------------------------------------------------------------
 
             return self._send(404, {"error": "not found"})
@@ -377,6 +478,16 @@ def _selftest() -> int:
     assert post("/api/echo", {"x": 1})["you_sent"] == {"x": 1}; n += 1; print("  [pass] /api/echo POST")
     assert "any" in get("/api/detect"); n += 1; print("  [pass] /api/detect responds")
     assert get("/api/cap/manifest")["validation"]["ok"] is True; n += 1; print("  [pass] /api/cap/manifest (capability runtime wired)")
+
+    # DNS-rebinding guard: a forged non-loopback Host header is refused (403) before any route runs.
+    import http.client
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    c.putrequest("GET", "/api/ping", skip_host=True); c.putheader("Host", "evil.example.com"); c.endheaders()
+    assert c.getresponse().status == 403; c.close(); n += 1; print("  [pass] DNS-rebinding guard: non-loopback Host -> 403")
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    c.putrequest("GET", "/api/ping", skip_host=True); c.putheader("Host", "localhost:%d" % port); c.endheaders()
+    assert c.getresponse().status == 200; c.close(); n += 1; print("  [pass] DNS-rebinding guard: loopback Host allowed")
+
     httpd.shutdown(); httpd.server_close()
     print("\n%d checks passed, 0 failed" % n)
     return 0
