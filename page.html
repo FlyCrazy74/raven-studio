@@ -76,6 +76,12 @@ body.view-dev .splashhead{display:none}
 .studiotabs .stab:hover{color:var(--tx)}
 body.view-splash #tabPreview,body.view-dev #tabDeveloper{background:var(--accent2);color:#fff}
 .studiotabs .stab.tvon{background:var(--accent2);color:#fff}
+/* STUDIO-CONSOLE-02: consolidated app-centric console tile */
+.conlabel{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--mut);margin:2px 0 4px}
+.conwall{margin:14px 0;padding:8px 12px;border-radius:6px;background:linear-gradient(90deg,#3a1d1d,#2a1515);border:1px solid #6a2f2f;color:#ffb4b4;font-weight:700;font-size:12px;letter-spacing:1.5px;text-align:center;text-transform:uppercase}
+.consec{margin-top:6px}
+.libseg-ro{display:inline-block;padding:3px 9px;font-size:11px;color:var(--mut);border:1px solid var(--bd);border-radius:5px;margin-right:4px}
+.libseg-ro.on{color:#fff;background:var(--accent2);border-color:var(--accent2)}
 .card{background:linear-gradient(180deg,var(--panel) 0%,var(--panel2) 100%);border:1px solid var(--bd);
   border-radius:12px;padding:14px 14px 16px;margin-bottom:16px;box-shadow:0 1px 0 rgba(255,255,255,.02) inset, 0 8px 24px -18px #000}
 .card h2{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut);font-weight:650;
@@ -191,6 +197,34 @@ body.view-splash .grid > #chatCard{min-width:700px}
   <div class="tray" id="tray"></div>
 
   <div class="grid">
+
+    <div class="card" id="consoleCard">
+      <h2>Studio Console <span class="tag">my apps &middot; sign / host / run</span></h2>
+      <div class="conlabel">My apps</div>
+      <div class="row" style="gap:8px;align-items:center;margin:4px 0;flex-wrap:wrap">
+        <select id="consoleApp" onchange="consoleAppPick()" style="min-width:220px"><option value="">&mdash; select an app &mdash;</option></select>
+        <button class="primary" onclick="consoleNewApp()">+ New app</button>
+        <button onclick="consoleRefreshApps()" title="reload my apps">&#10227;</button>
+        <span class="hint" id="consoleAppHint" style="margin:0"></span>
+      </div>
+      <div class="studiotabs" id="consoleTabs" role="tablist" style="flex-wrap:wrap;margin:6px 0">
+        <button class="stab tvon" id="csec-build-tab" onclick="consoleSection('build')">Build/Edit</button>
+        <button class="stab" id="csec-sign-tab" onclick="consoleSection('sign')">Sign</button>
+        <button class="stab" id="csec-file-tab" onclick="consoleSection('file')">File (.rav)</button>
+        <button class="stab" id="csec-caps-tab" onclick="consoleSection('caps')">Capabilities</button>
+        <button class="stab" id="csec-run-tab" onclick="consoleSection('run')">Run</button>
+        <button class="stab" id="csec-share-tab" onclick="consoleSection('share')">Share (Tor)</button>
+      </div>
+      <div class="consec" id="csec-build"></div>
+      <div class="consec" id="csec-sign" style="display:none"></div>
+      <div class="consec" id="csec-file" style="display:none"></div>
+      <div class="consec" id="csec-caps" style="display:none"></div>
+      <div class="consec" id="csec-run" style="display:none"></div>
+      <div class="consec" id="csec-share" style="display:none"></div>
+      <div class="conwall">From others &mdash; untrusted</div>
+      <div class="conlabel">Installed / inbound</div>
+      <div class="consec" id="csec-inbound"></div>
+    </div>
 
     <div class="card" id="previewCard">
       <h2>Preview <span class="tag">live &middot; contained</span></h2>
@@ -850,9 +884,9 @@ function libRefresh(){
     box.innerHTML = apps.map(function(a){
       var addr=a.url||(a.onion?('http://'+a.onion):'');
       var pill=a.up?'<span class="pill up">&#9679; Up</span>':'<span class="pill down">&#9675; Down</span>';
-      function hs(v,l){return '<button class="'+(a.hosting===v?'on':'')+'" onclick="libSetHosting(\''+esc(a.app)+'\',\''+v+'\')">'+l+'</button>';}
-      function ms(v,l){return '<button class="'+(a.mode===v?'on':'')+'" onclick="libSetMode(\''+esc(a.app)+'\',\''+v+'\')">'+l+'</button>';}
-      var hostseg='<span class="seg">'+hs('not','Not hosting')+hs('currently','Currently')+hs('always','Always')+'</span>';
+      function hs(v,l){return '<span class="libseg-ro'+(a.hosting===v?' on':'')+'">'+l+'</span>';}
+      function ms(v,l){return '<span class="libseg-ro'+(a.mode===v?' on':'')+'">'+l+'</span>';}
+      var hostseg='<span class="seg">'+hs('not','Not hosting')+hs('currently','Currently')+hs('always','Always')+'</span>'+'<span class="hint" style="display:inline;margin-left:6px">read-only \u2014 manage in Share (Tor)</span>';
       var modeseg='<span class="seg">'+ms('shared','Shared')+ms('dedicated','Dedicated')+'</span>';
       var addrblock=(a.up&&addr)?('<div class="libaddr">'+esc(addr)+'</div>'
           + '<div class="librow"><button onclick="libCopy(\''+esc(addr)+'\')">&#128203; Copy address</button>'
@@ -1151,7 +1185,56 @@ try{ shareRefresh(); }catch(e){}
 
   window.resetLayout=function(){measureDefaults();freshDefault();FOCUSED=null;FOCUS_PREV=null;applyAll();saveSoon();};
 
+  // ===== STUDIO-CONSOLE-02: consolidated app-centric console =====
+  function _conMove(cardId, secId){
+    var card=document.getElementById(cardId), sec=document.getElementById(secId);
+    if(!card||!sec) return;
+    Array.prototype.slice.call(card.childNodes).forEach(function(node){
+      if(node.nodeType===1 && node.tagName==='H2') return;   // drop old per-tile <h2>; the section tab labels it
+      sec.appendChild(node);
+    });
+    if(card.parentNode) card.parentNode.removeChild(card);    // old card removed -> grid + tray drop it
+  }
+  function consoleInit(){
+    if(!document.getElementById('consoleCard')) return;
+    _conMove('buildCard','csec-build');
+    _conMove('signCard','csec-sign');
+    _conMove('filesCard','csec-file');
+    _conMove('capCard','csec-caps');
+    _conMove('trustCard','csec-run');
+    _conMove('shareCard','csec-share');
+    _conMove('libCard','csec-share');       // Library status folds in beside the sole Share controls (read-only)
+    _conMove('installCard','csec-inbound'); // inbound stays separate state, behind the wall
+    window.consoleRefreshApps();
+    try{ if(window.shareRefresh) window.shareRefresh(); }catch(e){}
+    try{ if(window.libRefresh) window.libRefresh(); }catch(e){}
+  }
+  window.consoleSection=function(name){
+    ['build','sign','file','caps','run','share'].forEach(function(sx){
+      var sec=document.getElementById('csec-'+sx), tab=document.getElementById('csec-'+sx+'-tab');
+      if(sec) sec.style.display=(sx===name)?'':'none';
+      if(tab) tab.classList.toggle('tvon', sx===name);
+    });
+    if(name==='share'){ try{ window.shareRefresh&&window.shareRefresh(); window.libRefresh&&window.libRefresh(); }catch(e){} }
+    if(name==='run'){ try{ window.trustRefresh&&window.trustRefresh(); }catch(e){} }
+  };
+  window.consoleRefreshApps=function(){
+    api('/api/run/installed').then(function(r){
+      var apps=(r&&r.installed)||[]; var sel=document.getElementById('consoleApp'); if(!sel)return;
+      var cur=sel.value;
+      sel.innerHTML='<option value="">\u2014 select an app \u2014</option>'+apps.map(function(a){return '<option value="'+esc(a.app)+'">'+esc(a.name||a.app)+'</option>';}).join('');
+      if(cur) sel.value=cur;
+    }).catch(function(){});
+  };
+  window.consoleAppPick=function(){
+    var sel=document.getElementById('consoleApp'); var app=sel?sel.value:''; window.SEL_APP=app;
+    var h=document.getElementById('consoleAppHint'); if(h) h.textContent=app?('every section acts on: '+app):'';
+    ['filesApp','shareApp'].forEach(function(id){var sx=document.getElementById(id); if(sx&&app){ sx.value=app; }});
+  };
+  window.consoleNewApp=function(){ window.consoleSection('build'); var b=document.getElementById('buildInput'); if(b) b.focus(); };
+
   function init(){grid.classList.add('gp-freemove');
+    try{consoleInit();}catch(e){}
     panels().forEach(registerPanel);
     measureDefaults();
     window.addEventListener('resize',function(){panels().forEach(function(p){if(isOpen(p)){var c=clampP(p,st(p).left,st(p).top);st(p).left=c.l;st(p).top=c.t;}});applyAll();});
