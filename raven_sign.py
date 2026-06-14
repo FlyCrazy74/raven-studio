@@ -340,7 +340,20 @@ def registry_index():
 
 
 def _appdir(name):
-    return {"hello-raven": HELLO, "hello-net": HELLONET, "hello-post": HELLOPOST, "hello-paid": HELLOPAID}.get(name) or (SAMPLES / (name or ""))
+    samp = {"hello-raven": HELLO, "hello-net": HELLONET, "hello-post": HELLOPOST, "hello-paid": HELLOPAID}.get(name)
+    if samp:
+        return samp
+    # CONSOLE-03 (flagged backend touch): also resolve an INSTALLED app (apps/<id>) so the console's
+    # Sign section can sign the app chosen in the picker, not just bundled samples. Additive; unknown
+    # names still fall back to the sample path (unchanged behavior).
+    try:
+        import raven_run
+        inst = raven_run.APPS_DIR / (name or "")
+        if Path(inst).is_dir():
+            return inst
+    except Exception:
+        pass
+    return SAMPLES / (name or "")
 
 
 def pack_app(name):

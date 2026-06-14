@@ -1205,6 +1205,19 @@ try{ shareRefresh(); }catch(e){}
     _conMove('shareCard','csec-share');
     _conMove('libCard','csec-share');       // Library status folds in beside the sole Share controls (read-only)
     _conMove('installCard','csec-inbound'); // inbound stays separate state, behind the wall
+    // CONSOLE-03: scope Build/Sign/Capabilities to the picker (mirror how File/Share already do)
+    var _cap=document.getElementById('csec-caps');
+    if(_cap){ Array.prototype.slice.call(_cap.children).forEach(function(nn){nn.style.display='none';});  // hide the fs gate-demo
+      var cb=document.createElement('div'); cb.id='consoleCapsBox';
+      cb.innerHTML='<span class="hint">Select an app above to view &amp; grant its capabilities.</span>';
+      _cap.insertBefore(cb,_cap.firstChild); }
+    var _sg=document.getElementById('csec-sign');
+    if(_sg){ Array.prototype.slice.call(_sg.querySelectorAll('.row')).forEach(function(rw){ if(rw.innerHTML.indexOf("signAct('hello")>=0) rw.style.display='none'; }); // hide sample-app demo row
+      var sb=document.createElement('div'); sb.id='consoleSignBox'; sb.style.margin='2px 0 10px';
+      sb.innerHTML='<button class="primary" onclick="consoleSign()">Sign selected app: <b id="consoleSignApp">(none)</b></button> <span class="hint" id="consoleSignHint" style="display:inline"></span>';
+      _sg.insertBefore(sb,_sg.firstChild); }
+    var _bd=document.getElementById('csec-build');
+    if(_bd){ var bn=document.createElement('div'); bn.id='consoleBuildNote'; bn.className='hint'; bn.style.margin='0 0 6px'; _bd.insertBefore(bn,_bd.firstChild); }
     window.consoleRefreshApps();
     try{ if(window.shareRefresh) window.shareRefresh(); }catch(e){}
     try{ if(window.libRefresh) window.libRefresh(); }catch(e){}
@@ -1230,8 +1243,29 @@ try{ shareRefresh(); }catch(e){}
     var sel=document.getElementById('consoleApp'); var app=sel?sel.value:''; window.SEL_APP=app;
     var h=document.getElementById('consoleAppHint'); if(h) h.textContent=app?('every section acts on: '+app):'';
     ['filesApp','shareApp'].forEach(function(id){var sx=document.getElementById(id); if(sx&&app){ sx.value=app; }});
+    if(window.consoleCaps) window.consoleCaps(app);                                  // Capabilities -> selected app
+    var sa=document.getElementById('consoleSignApp'); if(sa) sa.textContent=app||'(none)'; // Sign -> selected app
+    var bn=document.getElementById('consoleBuildNote'); if(bn) bn.textContent=app?('Selected: '+app+' \u2014 the generative Build below creates a NEW app; editing an existing app\u2019s source is not yet wired (see handover).'):'';
   };
   window.consoleNewApp=function(){ window.consoleSection('build'); var b=document.getElementById('buildInput'); if(b) b.focus(); };
+  window.consoleCaps=function(app){
+    var box=document.getElementById('consoleCapsBox'); if(!box) return;
+    if(!app){ box.innerHTML='<span class="hint">Select an app above to view &amp; grant its capabilities.</span>'; return; }
+    api('/api/run/installed').then(function(r){
+      var e=((r&&r.installed)||[]).filter(function(x){return x.app===app;})[0];
+      if(!e){ box.innerHTML='<span class="hint">'+esc(app)+' is not installed.</span>'; return; }
+      var caps=e.capabilities||{}, grants=e.grants||{}, keys=Object.keys(caps);
+      if(!keys.length){ box.innerHTML='<div class="note"><b>'+esc(e.name||app)+'</b> declares no capabilities.</div>'; return; }
+      box.innerHTML='<div class="note">Capabilities for <b>'+esc(e.name||app)+'</b> \u2014 OFF by default; tick to grant (per-app grant store).</div>'+keys.map(function(cap){
+        var spec=caps[cap]||{}, on=grants[cap]===true, j=spec.justification||'';
+        return '<div class="row" style="align-items:flex-start;gap:8px;margin:4px 0"><input type="checkbox" '+(on?'checked':'')+' style="width:auto;margin-top:3px" onchange="consoleGrant(\''+harg(app)+'\',\''+harg(cap)+'\',this.checked)"><div><b>'+esc(cap)+'</b> <span class="hint" style="display:inline">'+esc(j)+'</span></div></div>';
+      }).join('');
+    }).catch(function(){ box.innerHTML='<span class="hint">could not load capabilities</span>'; });
+  };
+  window.consoleGrant=function(app,cap,on){ api('/api/run/grant','POST',{app:app,capability:cap,granted:on}).then(function(){ window.consoleCaps(app); }); };
+  window.consoleSign=function(){ var app=window.SEL_APP; var hint=document.getElementById('consoleSignHint');
+    if(!app){ if(hint) hint.textContent='select an app first'; return; }
+    if(hint) hint.textContent='signing '+app+'\u2026'; if(typeof signAct==='function') signAct(app); };
 
   function init(){grid.classList.add('gp-freemove');
     try{consoleInit();}catch(e){}
