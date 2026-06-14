@@ -51,6 +51,8 @@ GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 GEMINI_DEFAULT_MODEL = "gemini-2.5-flash"          # gemini-2.0-flash was retired 2026-06-01
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"  # Tim's pick; proven live @ build time
+OPENAI_BASE_URL = "https://api.openai.com/v1"
+OPENAI_DEFAULT_MODEL = "gpt-4o-mini"   # placeholder; the live model dropdown lists the key's real models
 DEFAULT_REMOTE_NAME = "Gemini"
 
 LMSTUDIO_BASE_URL = "http://localhost:1234/v1"
@@ -59,6 +61,7 @@ LMSTUDIO_BASE_URL = "http://localhost:1234/v1"
 PROVIDER_PREFILLS = {
     "gemini":     {"name": "Gemini",     "base_url": GEMINI_BASE_URL,     "model": GEMINI_DEFAULT_MODEL},
     "openrouter": {"name": "OpenRouter", "base_url": OPENROUTER_BASE_URL, "model": OPENROUTER_DEFAULT_MODEL},
+    "openai":     {"name": "OpenAI",     "base_url": OPENAI_BASE_URL,     "model": OPENAI_DEFAULT_MODEL},
     "custom":     {"name": "Custom",     "base_url": "",                  "model": ""},
 }
 
@@ -154,6 +157,8 @@ def _default_model_for(provider) -> str:
         return GEMINI_DEFAULT_MODEL     # gemini-2.5-flash (2.0-flash retired 2026-06-01)
     if "openrouter" in base or "openrouter" in name:
         return OPENROUTER_DEFAULT_MODEL
+    if "api.openai.com" in base or name == "openai":
+        return OPENAI_DEFAULT_MODEL
     return "gpt-3.5-turbo"             # harmless default for other OpenAI-compatible endpoints.
 
 
@@ -490,12 +495,11 @@ def connect_lmstudio() -> dict:
     if not model:
         return {"state": "detected_not_connected", "base_url": base_url,
                 "reason": entry.get("note") or "no model loaded"}
-    prov = make_provider("LM Studio", base_url, None, kind="local", model=model)
-    probe = chat([{"role": "user", "content": "ping"}], dict(prov, temperature=0), timeout=20)
-    if probe.get("ok"):
-        return {"state": "connected", "base_url": base_url, "model": model}
-    return {"state": "detected_not_connected", "base_url": base_url,
-            "error": probe.get("error") or "probe failed"}
+    # U1-B: detection already confirmed GET /v1/models is up with a model loaded -> treat as
+    # connected. (A cold 1-token chat probe here JIT-loads a large model and times out at 20s,
+    # FALSELY reporting "not connected" and severing the chat. The real chat call validates
+    # generation with the full RAVEN_MODEL_TIMEOUT.)
+    return {"state": "connected", "base_url": base_url, "model": model}
 
 
 def _lmstudio_provider(conn) -> dict:
@@ -622,6 +626,58 @@ def status() -> dict:
                      "active": (out.get("active_id") == pv.get("id"))})
     out["rows"] = rows
     return out
+
+
+def list_models(spec=None) -> dict:
+    """U1-B: list model ids for a provider via OpenAI-compatible GET /models. spec:
+       {id:'lmstudio'}->local; {id:<saved>}->saved remote (base+sealed key);
+       {base_url, api_key?}->ad-hoc (add-form, before saving). Egress-walled per host. NEVER raises."""
+    spec = spec or {}
+    pid = str(spec.get("id") or "").strip().lower()
+    base_url, api_key, kind = "", None, "remote"
+    if pid in ("lmstudio", "local"):
+        base_url, kind = LMSTUDIO_BASE_URL, "local"
+    elif pid:
+        prov = get_provider(pid)
+        if not prov:
+            return {"ok": False, "error": "no such provider: %r" % pid, "models": []}
+        base_url, api_key, kind = prov.get("base_url", ""), prov.get("api_key"), prov.get("kind", "remote")
+    else:
+        base_url = str(spec.get("base_url") or "").strip()
+        api_key = spec.get("api_key") or None
+    if not base_url:
+        return {"ok": False, "error": "no base_url for model list", "models": []}
+    url = base_url.rstrip("/") + "/models"
+    host = (urlparse(base_url).hostname or "").lower()
+    scr = egress_policy.screen(url, [host], allow_loopback=(kind == "local"))
+    if not scr.get("ok"):
+        return {"ok": False, "error": "egress refused: %s (host=%s)" % (scr.get("reason", "blocked"), host), "models": []}
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = "Bearer " + str(api_key)
+    try:
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=15) as r:
+            resp = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        body = ""
+        try:
+            body = e.read().decode("utf-8")[:200]
+        except Exception:
+            pass
+        return {"ok": False, "error": _http_error_message(e.code, "(model list)", {"base_url": base_url}, body), "models": []}
+    except urllib.error.URLError as e:
+        return {"ok": False, "error": "cannot reach endpoint: %s" % (getattr(e, "reason", e),), "models": []}
+    except Exception as e:
+        return {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:160]), "models": []}
+    data = resp.get("data") if isinstance(resp, dict) else None
+    ids = []
+    if isinstance(data, list):
+        for m in data:
+            if isinstance(m, dict) and m.get("id"):
+                ids.append(str(m["id"]))
+    ids = sorted(set(ids))
+    return {"ok": True, "models": ids, "count": len(ids), "base_url": base_url}
 
 
 # ----------------------------------------------------------------------------------- selftest

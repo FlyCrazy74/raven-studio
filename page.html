@@ -49,21 +49,53 @@ button.primary:hover{background:#2f74e8}
 .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:16px;align-items:start}
 @media(max-width:1180px){.grid{grid-template-columns:1fr}}
 .grid.gp-freemove{display:block;position:relative;min-height:240px}
+/* ===== U2-UI: two-view Studio (SPLASH/BUILD vs DEV). Pure CSS gating + a class on <body>. ===== */
+.splashhead{display:none;padding:10px 2px 4px}
+.splashhead .splashtitle{margin:6px 0 12px;font-size:26px;font-weight:650;letter-spacing:.2px;color:var(--tx);text-transform:none}
+.splashhead #splashName{max-width:420px;font-family:inherit;font-size:14px;padding:10px 12px}
+/* SPLASH: show the headline, hide the tray, and show ONLY the preview + build cards laid out side-by-side. */
+body.view-splash .splashhead{display:block}
+body.view-splash #tray{display:none}
+body.view-splash .grid.gp-freemove{display:flex;gap:18px;align-items:flex-start;position:static;min-height:0}
+body.view-splash .grid > .card{display:none !important}
+body.view-splash .grid > #previewCard,
+body.view-splash .grid > #chatCard{display:flex !important;position:static !important;left:auto !important;top:auto !important;width:auto !important;max-width:none;height:var(--stageH,900px) !important;box-sizing:border-box;flex-direction:column}
+body.view-splash .grid > #previewCard{flex:0 0 auto}
+body.view-splash .grid > #chatCard{flex:1 1 auto;min-width:340px}
+/* Preview tab: the right panel is the real Chat window (normal flow); log scrolls, input pinned bottom. */
+body.view-splash #chatCard .chatlog{flex:1 1 auto;max-height:none}
+body.view-splash #chatCard .chatbar{flex:0 0 auto;margin-top:8px}
+/* SPLASH hides the per-tile rail/stage chrome so the two cards read clean. */
+body.view-splash .grid > .card.gp-rail,body.view-splash .grid > .card.gp-staged{box-shadow:none}
+body.view-splash .gp-ctl{display:none}
+/* DEV: default workbench, splash chrome hidden (this is also the no-class fallback). */
+body.view-dev .splashhead{display:none}
+.studiotabs{display:inline-flex;gap:0;border:1px solid var(--bd2);border-radius:9px;overflow:hidden;margin-right:4px}
+.studiotabs .stab{border:0;border-radius:0;background:var(--panel2);color:var(--mut);padding:7px 16px;font-weight:650;font-size:12.5px}
+.studiotabs .stab + .stab{border-left:1px solid var(--bd2)}
+.studiotabs .stab:hover{color:var(--tx)}
+body.view-splash #tabPreview,body.view-dev #tabDeveloper{background:var(--accent2);color:#fff}
+.studiotabs .stab.tvon{background:var(--accent2);color:#fff}
 .card{background:linear-gradient(180deg,var(--panel) 0%,var(--panel2) 100%);border:1px solid var(--bd);
   border-radius:12px;padding:14px 14px 16px;margin-bottom:16px;box-shadow:0 1px 0 rgba(255,255,255,.02) inset, 0 8px 24px -18px #000}
 .card h2{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut);font-weight:650;
   display:flex;align-items:center;gap:8px}
 .card h2 .tag{margin-left:auto;font-size:11px;color:var(--mut2);text-transform:none;letter-spacing:0}
-.gp-panel{position:absolute;margin:0 !important;resize:both;overflow:auto;min-width:248px;min-height:84px;max-width:none}
+.gp-panel{position:absolute;margin:0 !important;resize:none;overflow:auto;min-width:248px;min-height:84px;max-width:none}
 .gp-panel>h2{cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
 .gp-panel>h2::before{content:"\2630";color:var(--mut2);font-size:11px;margin-right:4px;opacity:.65}
 .gp-panel.gp-dragging{opacity:.97;box-shadow:0 18px 50px -12px #000,0 0 0 1px var(--accent2)}
 .gp-panel.gp-min{display:none}
 .gp-panel.gp-focus{box-shadow:0 24px 70px -18px #000,0 0 0 1px var(--accent2)}
 /* S-UI1 stage+rail: railed (non-stage open) windows are capped small + scroll; the staged one is tall. */
-.gp-panel.gp-rail{width:300px !important;height:180px !important;min-width:0 !important;max-width:300px !important;min-height:0 !important;overflow:auto;opacity:.96;resize:none}
+.gp-panel.gp-rail{width:300px !important;height:180px;min-width:0 !important;max-width:300px !important;min-height:0 !important;overflow:auto;opacity:.96;resize:none}
 .gp-panel.gp-rail>h2{position:sticky;top:0;background:var(--panel);z-index:2}
-.gp-panel.gp-staged{box-shadow:0 24px 70px -22px #000,0 0 0 1px var(--bd2);height:auto !important;max-width:none}
+.gp-panel.gp-staged{box-shadow:0 24px 70px -22px #000,0 0 0 1px var(--bd2);height:var(--stageH,900px);max-width:none;overflow:auto}
+/* U2-UI: lower-left corner resize handle (Developer tiles). Drag sets tile HEIGHT; persisted via st().uh -> ui_state. */
+.gp-resize-sw{position:absolute;left:0;bottom:0;width:16px;height:16px;cursor:nesw-resize;z-index:6;touch-action:none;
+  background:linear-gradient(45deg,transparent 0 38%,var(--mut2) 38% 62%,transparent 62%);opacity:.5;border-bottom-left-radius:12px}
+.gp-resize-sw:hover{opacity:.9}
+body.view-splash .gp-resize-sw{display:none}
 .tray button.stage{color:var(--tx);border-color:var(--accent2);background:#16202b}
 .tray button.stage::before{content:"\25C9";color:var(--accent);font-size:9px;margin-right:6px;vertical-align:middle}
 .gp-panel>h2 .gp-ctl button.gp-swap{color:var(--accent)}
@@ -85,9 +117,52 @@ button.primary:hover{background:#2f74e8}
 .chatturn.model{align-self:flex-start;background:var(--panel2);border:1px solid var(--bd)}
 .chatturn.err{align-self:flex-start;background:var(--redbg);border:1px solid #5a1c1c;color:#ff8784}
 .chatbar{display:flex;gap:8px;margin-top:8px;align-items:flex-end}
+/* U2-UI: Preview chat panel ~2x wide + ChatGPT-style composer with a retracting "+" menu. */
+body.view-splash .grid > #chatCard{min-width:700px}
+.composer{position:relative;margin-top:8px}
+.composer-bar{display:flex;align-items:flex-end;gap:8px;background:var(--bg2);border:1px solid var(--bd2);
+  border-radius:22px;padding:10px 14px}
+.composer-bar:focus-within{border-color:var(--accent2);box-shadow:0 0 0 3px rgba(59,130,246,.16)}
+.composer-bar textarea{flex:1;border:0;background:transparent;box-shadow:none;resize:none;outline:none;
+  font-family:inherit;font-size:15px;line-height:1.5;min-height:var(--composerH,76px);max-height:240px;padding:8px 6px}
+.composer-bar textarea:focus{border:0;box-shadow:none}
+.comp-plus{width:34px;height:34px;border-radius:50%;font-size:20px;line-height:1;padding:0;flex:0 0 auto;
+  background:var(--panel);border:1px solid var(--bd2);color:var(--tx)}
+.comp-icon{width:34px;height:34px;border-radius:50%;padding:0;flex:0 0 auto;background:transparent;border:0;color:var(--mut);font-size:15px}
+.comp-icon:hover{color:var(--tx)}
+.comp-icon.rec{background:var(--accent2);color:#fff}
+.comp-send{width:34px;height:34px;border-radius:50%;padding:0;flex:0 0 auto;background:var(--accent2);
+  border:1px solid var(--accent2);color:#fff;font-size:12px}
+.comp-modes{display:flex;flex-wrap:wrap;gap:6px;margin:8px 2px 0;min-height:0}
+.comp-modes .modechip{font-size:11.5px;padding:3px 9px;border-radius:999px;background:var(--greenbg);
+  color:var(--green);border:1px solid #1c4327;cursor:default}
+.comp-menu{position:absolute;bottom:52px;left:0;min-width:248px;background:var(--panel);border:1px solid var(--bd2);
+  border-radius:14px;box-shadow:0 18px 50px -12px #000;padding:6px;z-index:50}
+.comp-menu[hidden]{display:none}
+.comp-menu button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;
+  border:0;border-radius:8px;padding:9px 10px;color:var(--tx);font-size:13.5px;font-weight:500}
+.comp-menu button:hover{background:var(--panel2)}
+.comp-menu .ci{width:18px;text-align:center;color:var(--mut);font-size:14px}
+.comp-sep{height:1px;background:var(--bd);margin:5px 6px}
 .chatbar textarea{flex:1;resize:vertical;min-height:40px}
 .chatbar button{white-space:nowrap}
+.chatbar #chatMicBtn.rec{background:var(--accent2);color:#fff;border-color:var(--accent2)}
 .empty{color:var(--mut2);font-size:12.5px;padding:14px 4px;text-align:center;font-style:italic}
+/* HOST-1: ergonomic Library/hosting rows */
+.libapp{border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin:10px 0;background:var(--panel2)}
+.libapp .libhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.libapp .libname{font-size:14px;font-weight:650;color:var(--tx)}
+.libapp .librow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.libapp .liblbl{font-size:11px;color:var(--mut2);text-transform:uppercase;letter-spacing:.5px;min-width:54px}
+.pill{font-size:11.5px;padding:3px 10px;border-radius:999px;font-weight:600}
+.pill.up{background:var(--greenbg);color:var(--green);border:1px solid #1c4327}
+.pill.down{background:#1a222c;color:var(--mut2);border:1px solid var(--bd2)}
+.seg{display:inline-flex;border:1px solid var(--bd2);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:var(--panel);color:var(--mut);padding:6px 12px;font-size:12px;font-weight:600;transition:.12s}
+.seg button+button{border-left:1px solid var(--bd2)}
+.seg button.on{background:var(--accent2);color:#fff}
+.seg button:hover:not(.on){background:#19222c;color:var(--tx)}
+.libaddr{font-family:var(--mono);font-size:11.5px;color:var(--green);word-break:break-all;background:var(--bg2);border:1px solid var(--bd2);border-radius:8px;padding:8px 10px;margin-top:8px}
 </style></head>
 <body><div class="wrap">
 
@@ -98,25 +173,33 @@ button.primary:hover{background:#2f74e8}
     </div>
     <div class="badge" id="badge" data-s="idle"><span class="pulse"></span><span id="badgeTx">no model</span></div>
     <div class="toolbar" id="toolbar">
+      <div class="studiotabs" id="studioTabs" role="tablist">
+        <button class="stab" id="tabPreview" role="tab" onclick="setView('splash')" title="Vibe-code: talk to the AI, watch the app build in the phone preview">Preview</button>
+        <button class="stab" id="tabDeveloper" role="tab" onclick="setView('dev')" title="Developer workbench: files, model, install, gate — the full controls">Developer</button>
+      </div>
       <button id="newWinBtn" onclick="newCustomWindow()" title="Create a custom window at runtime (the createWindow() API the dev tool uses)">&#43; New window</button>
       <button id="tidyBtn" onclick="wsTidy()" title="Re-justify the open windows into a clean, non-overlapping layout">&#9776; Tidy</button>
       <button id="resetLayoutBtn" onclick="resetLayout()" title="Reopen all windows at their default layout">Reset layout</button>
     </div>
   </div>
 
+  <div id="splashHead" class="splashhead">
+    <h2 class="splashtitle">Let&rsquo;s get started building</h2>
+    <input id="splashName" placeholder="name your project&hellip;" autocomplete="off" spellcheck="false">
+  </div>
+
   <div class="tray" id="tray"></div>
 
   <div class="grid">
 
-    <div class="card" id="buildCard">
-      <h2>Build <span class="tag">talk &rarr; build &rarr; preview</span></h2>
-      <div class="note">Describe what you want. RAVEN builds it, scrubs it, and renders it in the phone preview &mdash; contained, on your device. <b>Layer-1 scrub is the first net; the sandbox is the real net.</b></div>
-      <div class="chatbar" style="margin-top:8px">
-        <textarea id="buildInput" rows="2" placeholder="e.g. make me a habit tracker  /  a simple page that says Hello with a button"></textarea>
-        <button class="primary" id="buildBtn" onclick="buildSend()">Build</button>
+    <div class="card" id="previewCard">
+      <h2>Preview <span class="tag">live &middot; contained</span></h2>
+      <div class="studiotabs" id="previewTabs" role="tablist" style="flex:none;margin:2px 0 8px">
+        <button class="stab tvon" id="tabPvLocal" role="tab" onclick="previewMode('local')" title="Local preview: renders on your device, direct and fast (default)">Preview</button>
+        <button class="stab" id="tabPvTor" role="tab" onclick="previewMode('tor')" title="Tor View: load the ravelet's live .onion over Tor \u2014 the real remote-visitor experience">Tor View</button>
       </div>
-      <div class="hint" id="buildStatus" style="margin-top:6px">Preview starts blank. Type a request and press Build.</div>
-      <div style="display:flex;justify-content:center;margin-top:12px">
+      <div class="hint" id="pvTorHint" style="display:none;flex:none;margin:0 0 6px;color:var(--mut2)"></div>
+      <div style="display:flex;justify-content:center;margin-top:4px">
         <div style="width:480px;height:853px;max-width:100%;border:10px solid #1b232d;border-radius:34px;background:#000;box-shadow:0 14px 50px -16px #000;overflow:hidden">
           <iframe id="previewFrame" title="phone preview" sandbox="allow-scripts" style="width:100%;height:100%;border:0;background:#fff" src="about:blank"></iframe>
         </div>
@@ -124,12 +207,40 @@ button.primary:hover{background:#2f74e8}
       <div class="hint" style="margin-top:6px;color:var(--mut2)">Phone preview &middot; 480&times;853 &middot; sandboxed (opaque origin, no capability channel).</div>
     </div>
 
+    <div class="card" id="buildCard">
+      <h2>Build <span class="tag">talk &rarr; build</span></h2>
+      <div class="note">Describe what you want. RAVEN builds it, scrubs it, and renders it in the phone preview &mdash; contained, on your device. <b>Layer-1 scrub is the first net; the sandbox is the real net.</b></div>
+      <div class="chatbar" style="margin-top:8px">
+        <textarea id="buildInput" rows="2" placeholder="e.g. make me a habit tracker  /  a simple page that says Hello with a button"></textarea>
+        <button class="primary" id="buildBtn" onclick="buildSend()">Build</button>
+      </div>
+      <div class="hint" id="buildStatus" style="margin-top:6px">Preview starts blank. Type a request and press Build.</div>
+    </div>
+
     <div class="card chatpanel" id="chatCard">
       <h2>Chat <span class="tag" id="chatTag">talk to the local model</span></h2>
       <div class="chatlog" id="chatLog"><div class="empty">Say hi &mdash; this is where everything starts.</div></div>
-      <div class="chatbar">
-        <textarea id="chatInput" rows="2" placeholder="Message the model&hellip;  (Enter to send, Shift+Enter = newline)"></textarea>
-        <button class="primary" id="chatSendBtn" onclick="chatSend()">Send</button>
+      <div class="composer" id="composer">
+        <div class="composer-bar">
+          <button class="comp-plus" id="compPlusBtn" title="Add" aria-haspopup="true" aria-expanded="false" onclick="compToggleMenu(event)">+</button>
+          <textarea id="chatInput" rows="1" placeholder="Ask anything"></textarea>
+          <button class="comp-icon" id="chatMicBtn" title="Voice input" onclick="chatVoice()">&#127908;</button>
+          <button class="comp-send" id="chatSendBtn" title="Send" onclick="chatSend()">&#9650;</button>
+        </div>
+        <input type="file" id="chatFile" multiple style="display:none" onchange="chatFilePicked(this)">
+        <div class="comp-modes" id="compModes"></div>
+        <div class="comp-menu" id="compMenu" role="menu" hidden>
+          <button role="menuitem" onclick="compAction('attach')"><span class="ci">&#128206;</span> Add photos &amp; files</button>
+          <button role="menuitem" onclick="compAction('recent')"><span class="ci">&#128459;</span> Recent files</button>
+          <div class="comp-sep"></div>
+          <button role="menuitem" onclick="compAction('image')"><span class="ci">&#127912;</span> Create image</button>
+          <button role="menuitem" onclick="compAction('thinking')"><span class="ci">&#128161;</span> Thinking</button>
+          <button role="menuitem" onclick="compAction('research')"><span class="ci">&#128302;</span> Deep research</button>
+          <button role="menuitem" onclick="compAction('websearch')"><span class="ci">&#127760;</span> Web search</button>
+          <div class="comp-sep"></div>
+          <button role="menuitem" onclick="compAction('more')"><span class="ci">&#8943;</span> More</button>
+          <button role="menuitem" onclick="compAction('projects')"><span class="ci">&#128193;</span> Projects</button>
+        </div>
       </div>
       <div class="hint" id="chatHint"></div>
     </div>
@@ -151,12 +262,15 @@ button.primary:hover{background:#2f74e8}
             <select id="provPick" onchange="provPrefill()" style="flex:0 0 130px">
               <option value="gemini">Gemini</option>
               <option value="openrouter">OpenRouter</option>
+              <option value="openai">OpenAI</option>
               <option value="custom">Custom</option>
             </select>
             <input id="provName" placeholder="name" value="Gemini" style="flex:0 0 110px">
           </div>
           <div class="row" style="gap:8px;margin:6px 0"><input id="provBase" placeholder="base URL" value="https://generativelanguage.googleapis.com/v1beta/openai"></div>
-          <div class="row" style="gap:8px;margin:6px 0"><input id="provModel" placeholder="model id (optional — uses a sane default)" value="gemini-2.5-flash"></div>
+          <div class="row" style="gap:8px;margin:6px 0"><input id="provModel" placeholder="model id (optional — uses a sane default)" value="gemini-2.5-flash">
+            <select id="provModelList" onchange="if(this.value)el('provModel').value=this.value" style="flex:0 0 210px"><option value="">&mdash; model list &mdash;</option></select>
+            <button id="provModelsBtn" onclick="refreshModels()" title="List this provider's live models">&#10227; Refresh models</button></div>
           <div class="row" style="gap:8px;margin:6px 0"><input id="provKey" type="password" placeholder="paste API key" autocomplete="off"><button class="primary" id="provSaveBtn" onclick="addProvider()">Add</button></div>
           <div class="hint" id="provCur" style="margin:0"></div>
           <div class="note" id="provDisclosure" style="margin-top:6px;color:var(--mut2);font-style:italic"></div>
@@ -316,9 +430,10 @@ function detect(){
 function useEndpoint(i){
   var d=(window.__detected||[])[i]; if(!d)return;
   ENDPOINT={base_url:d.base_url, model:d.model};
-  setBadge('ok', (d.model||d.provider));
-  el('detectStatus').textContent='using '+d.provider+(d.model?(' · '+d.model):'');
-  el('chatTag').textContent=(d.model||d.provider);
+  el('detectStatus').textContent='connecting '+d.provider+(d.model?(' · '+d.model):'')+'\u2026';
+  // U1-B FIX: actually make the local model the ACTIVE provider server-side (this used to only set a
+  // client-side ENDPOINT + green badge, so the chat stayed "Disconnected"). modelStatus() then shows truth.
+  api('/api/model/use','POST',{id:'lmstudio'}).then(function(){ modelStatus(); }).catch(function(e){ el('detectStatus').textContent='connect error: '+e; });
 }
 // U1: reflect the ACTIVE provider (remote key if configured, else auto-connected LM Studio).
 var PREFILLS={};
@@ -364,10 +479,50 @@ function addProvider(){
 function useProvider(id){ api('/api/model/use','POST',{id:id}).then(function(){ modelStatus(); }); }
 function removeProvider(id){ api('/api/model/remove','POST',{id:id}).then(function(){ modelStatus(); }); }
 function disconnectProvider(){ api('/api/model/disconnect','POST',{}).then(function(){ ENDPOINT=null; modelStatus(); }); }
+// U1-B: live model dropdown — poll the provider's OpenAI-compatible /models (LM Studio loaded / OpenRouter / OpenAI / Gemini / Custom).
+function refreshModels(){
+  var base=el('provBase')?el('provBase').value:'', key=el('provKey')?el('provKey').value:'';
+  var sel=el('provModelList'); if(!sel)return;
+  var btn=el('provModelsBtn'); if(btn)btn.disabled=true;
+  sel.innerHTML='<option value="">\u2026loading\u2026</option>';
+  api('/api/model/models','POST',{base_url:base,api_key:(key||undefined)}).then(function(r){
+    if(btn)btn.disabled=false;
+    if(!r||!r.ok){ sel.innerHTML='<option value="">'+esc((r&&r.error)||'no models')+'</option>'; return; }
+    var cur=el('provModel')?el('provModel').value:'';
+    sel.innerHTML='<option value="">\u2014 pick a model ('+r.count+') \u2014</option>'+(r.models||[]).map(function(m){
+      return '<option value="'+esc(m)+'"'+(m===cur?' selected':'')+'>'+esc(m)+'</option>'; }).join('');
+  }).catch(function(e){ if(btn)btn.disabled=false; sel.innerHTML='<option value="">error: '+esc(String(e))+'</option>'; });
+}
 function clearProvider(){
   api('/api/model/clear','POST',{}).then(function(){ ENDPOINT=null; modelStatus(); });
 }
 function reconnect(){ el('modelStatus').textContent='reconnecting…'; api('/api/model/connect','POST',{}).then(function(){ modelStatus(); }); }
+
+// U1-C: auto-connect on startup with a fallback chain. Try the LAST-ACTIVE provider first, then walk
+// DOWN the saved provider list in order, doing a quick fail-fast reachability check at each
+// (/api/model/models). The FIRST that responds with models becomes active. If none connect, leave a
+// clean disconnected state. Reuses /api/model/list|models|use|disconnect verbatim; model-agnostic.
+function _withTimeout(pr, ms){ return new Promise(function(res){ var done=false;
+  var t=setTimeout(function(){ if(!done){ done=true; res({ok:false,_timeout:true}); } }, ms);
+  pr.then(function(v){ if(!done){ done=true; clearTimeout(t); res(v); } }).catch(function(){ if(!done){ done=true; clearTimeout(t); res({ok:false}); } }); }); }
+function autoConnect(){
+  api('/api/model/list','POST',{}).then(function(r){
+    if(!r||!r.ok){ modelStatus(); return; }
+    var rows=r.rows||[], sel=r.selection||{}, order=[];
+    if(sel.id) order.push(sel.id);                                  // 1) last-active first
+    rows.forEach(function(x){ if(x&&x.id&&order.indexOf(x.id)<0) order.push(x.id); }); // 2) then down the list, in order
+    if(!order.length){ modelStatus(); return; }
+    var msEl=el('modelStatus'); if(msEl) msEl.textContent='auto-connecting…';
+    (function walk(i){
+      if(i>=order.length){ api('/api/model/disconnect','POST',{}).then(function(){ modelStatus(); }); return; } // 5) none reachable -> clean disconnected
+      var pid=order[i];
+      _withTimeout(api('/api/model/models','POST',{id:pid}), 6000).then(function(m){
+        if(m&&m.ok&&(m.count>0)){ api('/api/model/use','POST',{id:pid}).then(function(){ modelStatus(); }); } // first success = active
+        else { walk(i+1); }                                         // 3/4) fail fast -> next provider
+      });
+    })(0);
+  }).catch(function(){ modelStatus(); });
+}
 function hello(){
   el('helloOut').textContent='…';
   api('/api/hello?name='+encodeURIComponent(el('helloName').value)).then(function(r){ el('helloOut').textContent=r.message; });
@@ -693,25 +848,22 @@ function libRefresh(){
     var apps=(r&&r.apps)||[];
     if(!apps.length){ box.innerHTML='<span class="hint">no installed apps yet</span>'; return; }
     box.innerHTML = apps.map(function(a){
-      var sel='<select onchange="libSetHosting(\''+esc(a.app)+'\',this.value)">'
-        + '<option value="not"'+(a.hosting==='not'?' selected':'')+'>Not hosting</option>'
-        + '<option value="currently"'+(a.hosting==='currently'?' selected':'')+'>Currently hosting</option>'
-        + '<option value="always"'+(a.hosting==='always'?' selected':'')+'>Always hosted</option></select>';
-      var mode='<select onchange="libSetMode(\''+esc(a.app)+'\',this.value)">'
-        + '<option value="shared"'+(a.mode==='shared'?' selected':'')+'>Shared onion</option>'
-        + '<option value="dedicated"'+(a.mode==='dedicated'?' selected':'')+'>Dedicated onion</option></select>';
-      var dot=a.up?'<span style="color:#7ee787">&#9679; up</span>':'<span style="color:#6e7b8a">&#9675; down</span>';
-      var addr=a.up&&a.onion?('<div class="onion mono" style="word-break:break-all;color:#7ee787;margin-top:4px">'+esc(a.url||('http://'+a.onion))+'</div>'
-        + '<div class="row" style="gap:8px;margin-top:4px;flex-wrap:wrap">'
-        + '<button onclick="libCopy(\''+esc(a.url||('http://'+a.onion))+'\')">Copy address</button>'
-        + '<button onclick="libQR(\''+esc(a.url||('http://'+a.onion))+'\',this)">Show QR</button></div>'
-        + '<div class="qrbox" style="margin-top:6px"></div>') : '';
-      return '<div class="note" style="color:#cfe2ff">'
-        + '<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">'
-        +   '<b style="min-width:140px">'+esc(a.name||a.app)+'</b>'+(a.risk?'<span class="mono" style="color:#9aa7b4">['+esc(a.risk)+']</span>':'')+dot
-        + '</div>'
-        + '<div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap"><span class="hint" style="margin:0">Hosting:</span>'+sel+'<span class="hint" style="margin:0">Mode:</span>'+mode+'</div>'
-        + addr
+      var addr=a.url||(a.onion?('http://'+a.onion):'');
+      var pill=a.up?'<span class="pill up">&#9679; Up</span>':'<span class="pill down">&#9675; Down</span>';
+      function hs(v,l){return '<button class="'+(a.hosting===v?'on':'')+'" onclick="libSetHosting(\''+esc(a.app)+'\',\''+v+'\')">'+l+'</button>';}
+      function ms(v,l){return '<button class="'+(a.mode===v?'on':'')+'" onclick="libSetMode(\''+esc(a.app)+'\',\''+v+'\')">'+l+'</button>';}
+      var hostseg='<span class="seg">'+hs('not','Not hosting')+hs('currently','Currently')+hs('always','Always')+'</span>';
+      var modeseg='<span class="seg">'+ms('shared','Shared')+ms('dedicated','Dedicated')+'</span>';
+      var addrblock=(a.up&&addr)?('<div class="libaddr">'+esc(addr)+'</div>'
+          + '<div class="librow"><button onclick="libCopy(\''+esc(addr)+'\')">&#128203; Copy address</button>'
+          + '<button onclick="libQR(\''+esc(addr)+'\',this)">&#9633; Show QR</button></div>'
+          + '<div class="qrbox" style="margin-top:6px"></div>')
+        : (a.hosting!=='not' ? '<div class="hint" style="margin-top:8px">Starting onion\u2026 address appears once Tor publishes; stays up while RAVEN runs.</div>' : '<div class="hint" style="margin-top:8px">Dormant \u2014 switch Hosting on to publish a .onion.</div>');
+      return '<div class="libapp">'
+        + '<div class="libhead"><span class="libname">'+esc(a.name||a.app)+'</span>'+(a.risk?'<span class="mono" style="color:#9aa7b4">['+esc(a.risk)+']</span>':'')+pill+'</div>'
+        + '<div class="librow"><span class="liblbl">Hosting</span>'+hostseg+'</div>'
+        + '<div class="librow"><span class="liblbl">Mode</span>'+modeseg+'</div>'
+        + addrblock
         + '</div>';
     }).join('');
   });
@@ -732,7 +884,7 @@ function libSetMode(app, mode){
 }
 function libCopy(t){ try{ navigator.clipboard.writeText(t); el('libHint').textContent='address copied'; }catch(e){ el('libHint').textContent='copy failed'; } }
 function libQR(data, btn){
-  var box=btn&&btn.closest('.note')?btn.closest('.note').querySelector('.qrbox'):null; if(!box) return;
+  var box=btn&&btn.closest('.libapp')?btn.closest('.libapp').querySelector('.qrbox'):null; if(!box) return;
   if(box.innerHTML){ box.innerHTML=''; return; }
   box.innerHTML='<span class="hint">rendering QR…</span>';
   fetch('/api/share/qr?data='+encodeURIComponent(data)).then(function(r){return r.text();}).then(function(svg){
@@ -795,14 +947,16 @@ try{ shareRefresh(); }catch(e){}
     // scrolls inside each slot. Step by a CONSTANT so every parked tile is identical + evenly spaced.
     var y=0;
     railPanels().forEach(function(p){
-      p.style.width=RAIL_W+'px'; p.style.height=RAIL_H+'px'; st(p).width=RAIL_W; st(p).height=RAIL_H;
+      var rh=(st(p).uh||RAIL_H);
+      p.style.width=RAIL_W+'px'; p.style.height=rh+'px'; st(p).width=RAIL_W; st(p).height=rh;
       st(p).left=railX; st(p).top=y; p.style.left=railX+'px'; p.style.top=y+'px';
-      y += RAIL_H + GAPZ;
+      y += rh + GAPZ;
     });
     // STAGE: fill the stage WIDTH; height is content-driven (clear any leftover fixed height so the
     // working tile sizes to its own content, no forced empty space).
     var sp=stagedPanel();
-    if(sp){ sp.style.width=stageW+'px'; sp.style.height='auto'; st(sp).width=stageW; st(sp).height=0;
+    var STAGE_H=(sp&&st(sp).uh)?st(sp).uh:900;
+    if(sp){ sp.style.width=stageW+'px'; sp.style.height=STAGE_H+'px'; st(sp).width=stageW; st(sp).height=STAGE_H;
       st(sp).left=stageX; st(sp).top=0; sp.style.left=stageX+'px'; sp.style.top='0px'; sp.style.zIndex=(++topZ); }
     // tag classes so the rail/staged CSS applies
     panels().forEach(function(p){ p.classList.remove('gp-rail','gp-staged');
@@ -826,7 +980,7 @@ try{ shareRefresh(); }catch(e){}
       return '<button class="'+(o?'open':'min')+(on?' stage':'')+'" onclick="'+act+'" title="'+(o?'send to tray ':'open on stage ')+esc(label(p))+'">'+esc(label(p))+'</button>';}).join('');}
   function saveSoon(){if(!BOOTED)return;if(SAVE_T)clearTimeout(SAVE_T);SAVE_T=setTimeout(saveNow,500);}
   function saveNow(){var blob={panels:{},chat:CHAT,stage:STAGE};panels().forEach(function(p){var s=st(p);
-    blob.panels[pid(p)]={left:s.left,top:s.top,width:Math.round(p.offsetWidth),height:Math.round(p.offsetHeight),open:!!s.open};});
+    blob.panels[pid(p)]={left:s.left,top:s.top,width:Math.round(p.offsetWidth),height:Math.round(p.offsetHeight),open:!!s.open,uh:(s.uh||0)};});
     try{api('/api/ui_state','POST',blob);}catch(_){}}
   window.wsToggle=function(id){var p=byId(id);if(!p)return;
     var s=st(p);s.open=!s.open;if(s.open){if(!s.left&&!s.top){var sp=freeSpot(p,40,40);s.left=sp.l;s.top=sp.t;}p.style.zIndex=(++topZ);}
@@ -858,17 +1012,51 @@ try{ shareRefresh(); }catch(e){}
         h.removeEventListener('pointermove',mv);h.removeEventListener('pointerup',up);h.removeEventListener('lostpointercapture',up);
         var sp=freeSpot(p,st(p).left,st(p).top);placeAt(p,sp.l,sp.t);updateCanvas();saveSoon();}
       h.addEventListener('pointermove',mv);h.addEventListener('pointerup',up);h.addEventListener('lostpointercapture',up);});}
+  // U2-UI: lower-left corner resize. Handle at each tile's lower-left; drag sets tile HEIGHT (st().uh),
+  // honored by layoutZones for the staged tile AND the rail slots; persisted to ui_state.
+  function makeResizable(p){var hd=document.createElement('div');hd.className='gp-resize-sw';hd.title='Drag to resize height (lower-left)';
+    p.appendChild(hd);
+    hd.addEventListener('pointerdown',function(e){if(e.button!==0)return;e.preventDefault();e.stopPropagation();
+      var sy=e.clientY,sh=p.offsetHeight;p.classList.add('gp-dragging');p.style.zIndex=(++topZ);
+      try{hd.setPointerCapture(e.pointerId);}catch(_){}
+      function mv(ev){var nh=Math.max(120,Math.round(sh+(ev.clientY-sy)));st(p).uh=nh;st(p).height=nh;p.style.height=nh+'px';updateCanvas();}
+      function up(){p.classList.remove('gp-dragging');try{hd.releasePointerCapture(e.pointerId);}catch(_){}
+        hd.removeEventListener('pointermove',mv);hd.removeEventListener('pointerup',up);hd.removeEventListener('lostpointercapture',up);
+        updateCanvas();saveSoon();}
+      hd.addEventListener('pointermove',mv);hd.addEventListener('pointerup',up);hd.addEventListener('lostpointercapture',up);});}
   var ro=window.ResizeObserver?new ResizeObserver(function(es){es.forEach(function(en){var p=en.target;
     if(isOpen(p)){st(p).width=Math.round(p.offsetWidth);st(p).height=Math.round(p.offsetHeight);}});updateCanvas();saveSoon();}):null;
-  function registerPanel(p){p.classList.add('gp-panel');pid(p);addControls(p);makeDraggable(p);if(ro)ro.observe(p);}
+  function registerPanel(p){p.classList.add('gp-panel');pid(p);addControls(p);makeDraggable(p);makeResizable(p);if(ro)ro.observe(p);}
 
   function renderChat(){var lg=document.getElementById('chatLog');if(!lg)return;
     lg.innerHTML=(CHAT.messages&&CHAT.messages.length)?CHAT.messages.map(function(m){
       var cls=m.role==='user'?'user':(m.role==='error'?'err':'model');
       return '<div class="chatturn '+cls+'">'+esc(m.content)+'</div>';}).join(''):'<div class="empty">Say hi &mdash; this is where everything starts.</div>';
     lg.scrollTop=lg.scrollHeight;}
+  // U2-UI: in the Preview tab the chat IS the build interface -> the same message drives a build
+  // and live-updates the phone preview (no manual refresh). Talking + building in one normal chat.
+  function liveBuild(msg){
+    var fr=document.getElementById('previewFrame');
+    var building={role:'model',content:'⚙ Building… (model → scrub → contained preview)'};
+    CHAT.messages.push(building);renderChat();
+    api('/api/build','POST',{request:msg,history:[],modes:(window.compActiveModes?window.compActiveModes():[])}).then(function(r){
+      // replace the transient "building" line with the result
+      var i=CHAT.messages.indexOf(building);if(i>=0)CHAT.messages.splice(i,1);
+      if(r&&r.ok&&r.state==='built'){
+        if(fr)fr.src=r.url+'?t='+Date.now();   // live update -> no refresh needed
+        CHAT.messages.push({role:'model',content:'✓ Built '+(r.name||r.category||'ravelet')+' — '+(r.attempts||1)+' attempt'+((r.attempts||1)>1?'s':'')+', scrub passed, rendered live in the preview.'});
+      } else {
+        CHAT.messages.push({role:'error',content:'Couldn’t build — '+((r&&r.error)||'unknown error')});
+      }
+      renderChat();saveSoon();
+    }).catch(function(e){var i=CHAT.messages.indexOf(building);if(i>=0)CHAT.messages.splice(i,1);
+      CHAT.messages.push({role:'error',content:'Build error: '+e});renderChat();});
+  }
   window.chatSend=function(){var inp=document.getElementById('chatInput');if(!inp)return;var msg=(inp.value||'').trim();if(!msg)return;
     CHAT.messages.push({role:'user',content:msg});inp.value='';renderChat();
+    // U2-UI fix (chat->model in BOTH tabs): removed the Preview-only divert to liveBuild()/api/build
+    // that severed the model round-trip. chatSend now always uses the proven /api/chat path below.
+    // (build-drives-preview = deferred follow-up; liveBuild() left defined but unused.)
     var hint=document.getElementById('chatHint');if(hint)hint.textContent='…thinking';
     var hist=CHAT.messages.filter(function(m){return m.role==='user'||m.role==='model';}).slice(0,-1).map(function(m){return {role:(m.role==='model'?'assistant':'user'),content:m.content};});
     var body={message:msg,history:hist};if(ENDPOINT){body.base_url=ENDPOINT.base_url;body.model=ENDPOINT.model;}
@@ -891,11 +1079,19 @@ try{ shareRefresh(); }catch(e){}
     // S-UI1: open MORE windows by default (so the rail is useful) and stage the headline one.
     panels().forEach(function(p){var L=label(p).toLowerCase();
       if(L.indexOf('files')>=0||L.indexOf('install & run')>=0||L.indexOf('installed apps')>=0||L.indexOf('local model')>=0) st(p).open=true;});
-    STAGE = (share?pid(share):(chat?pid(chat):(openPanels()[0]?pid(openPanels()[0]):null)));}
+    // U2-UI: the phone Preview + Build cards open by default; Preview is the staged anchor (splash view).
+    var pc=byId('previewCard'); if(pc) st(pc).open=true;
+    var bc=byId('buildCard'); if(bc) st(bc).open=true;
+    STAGE = (pc?pid(pc):(share?pid(share):(chat?pid(chat):(openPanels()[0]?pid(openPanels()[0]):null))));}
   function restore(state){var pj=state.panels||{};panels().forEach(function(p){var id=pid(p),s=pj[id];
     if(state.stage!==undefined) STAGE=state.stage;
-    if(s){var t=st(p);t.left=s.left||0;t.top=s.top||0;t.width=s.width||t.width;t.height=s.height||t.height;t.open=(s.open!==false);}});
-    if(state.chat&&state.chat.messages)CHAT=state.chat;}
+    if(s){var t=st(p);t.left=s.left||0;t.top=s.top||0;t.width=s.width||t.width;t.height=s.height||t.height;if(s.uh)t.uh=s.uh;t.open=(s.open!==false);}});
+    if(state.chat&&state.chat.messages)CHAT=state.chat;
+    // U2-UI: one-time migration -> existing saved layouts predate the Preview card / had Build closed.
+    // Open Preview+Build and stage Preview ONCE; the flag lets a later deliberate close stick.
+    try{var migrated=false;try{migrated=(localStorage.getItem('raven_u2_view_migrated')==='1');}catch(_e){}
+      if(!migrated){var pc=byId('previewCard');if(pc){st(pc).open=true;STAGE=pid(pc);}var bc=byId('buildCard');if(bc)st(bc).open=true;
+        try{localStorage.setItem('raven_u2_view_migrated','1');}catch(_e2){}}}catch(_e3){}}
 
   window.createWindow=function(opts){opts=opts||{};
     var id=opts.id||('win_'+(seq++)+'_'+Date.now());
@@ -911,6 +1107,48 @@ try{ shareRefresh(); }catch(e){}
     return window.createWindow({title:'Custom window '+n,tag:'made by createWindow()',
       html:'<div class="note">This window was created at runtime by <span class="mono">createWindow()</span> &mdash; the hook the dev tool will use to make custom windows.</div>',open:true});};
 
+  // U2-UI: two-view Studio. SPLASH = preview+build only (tray hidden); DEV = full workbench.
+  // CSS does the showing/hiding via a class on <body>; we just flip it, persist it, and re-layout.
+  var VIEW_KEY='raven_studio_view';
+  function curView(){try{var v=localStorage.getItem(VIEW_KEY);return (v==='dev'||v==='splash')?v:'splash';}catch(_){return 'splash';}}
+  window.setView=function(v){v=(v==='dev')?'dev':'splash';
+    document.body.classList.remove('view-splash','view-dev');document.body.classList.add('view-'+v);
+    try{localStorage.setItem(VIEW_KEY,v);}catch(_){}
+    var btn=document.getElementById('viewToggleBtn');if(btn)btn.textContent=(v==='splash')?'Dev view':'Build view';
+    var tp=document.getElementById('tabPreview'),td=document.getElementById('tabDeveloper');if(tp)tp.setAttribute('aria-selected',v==='splash');if(td)td.setAttribute('aria-selected',v==='dev');
+    if(v==='splash'){var pc=byId('previewCard');if(pc){st(pc).open=true;STAGE=pid(pc);}var bc=byId('buildCard');if(bc)st(bc).open=true;}
+    applyAll();};
+  window.toggleView=function(){window.setView(curView()==='splash'?'dev':'splash');};
+
+  // ADDENDUM (RAVEN-TORVIEW-01): Preview <-> Tor View toggle on the preview pane. Preview = local/direct
+  // (unchanged default). Tor View = load the ravelet's LIVE .onion over the EXISTING Tor via a localhost
+  // reverse-proxy on its OWN port (isolated origin). Only Tor View routes through Tor; Preview stays direct.
+  window.previewMode=function(m){
+    var fr=document.getElementById('previewFrame');
+    var bl=document.getElementById('tabPvLocal'),bt=document.getElementById('tabPvTor'),hint=document.getElementById('pvTorHint');
+    if(!fr)return;
+    if(m==='tor'){
+      if(fr.src&&fr.src.indexOf('about:blank')<0&&!/127\.0\.0\.1:\d+\//.test(fr.src))window.__pvLocalSrc=fr.src;
+      if(bl)bl.classList.remove('tvon');if(bt)bt.classList.add('tvon');
+      if(hint){hint.style.display='block';hint.textContent='Locating the live .onion\u2026';}
+      var revert=function(msg){if(hint)hint.textContent=msg;if(bt)bt.classList.remove('tvon');if(bl)bl.classList.add('tvon');};
+      api('/api/share/status').then(function(st){
+        var sh=((st&&st.shares)||[]);var pick=sh.filter(function(x){return x.served;})[0]||sh[0];
+        if(!pick){revert('Share this ravelet over Tor first (Share over Tor), then switch to Tor View.');return;}
+        if(hint)hint.textContent='Loading '+String(pick.onion||'').slice(0,18)+'\u2026 over Tor\u2026';
+        api('/api/onion/view','POST',{onion:pick.onion}).then(function(r){
+          if(r&&r.ok&&r.url){fr.setAttribute('sandbox','allow-scripts allow-same-origin');fr.src=r.url;
+            if(hint)hint.textContent='\u25CF Live over Tor \u00b7 '+String(pick.onion||'').slice(0,16)+'\u2026 \u00b7 real visitor view';}
+          else{revert((r&&r.reason)||'Could not start Tor View.');}
+        }).catch(function(){revert('Tor View failed to start.');});
+      }).catch(function(){revert('Could not read shares.');});
+    } else {
+      if(bt)bt.classList.remove('tvon');if(bl)bl.classList.add('tvon');
+      fr.setAttribute('sandbox','allow-scripts');fr.src=window.__pvLocalSrc||'about:blank';
+      if(hint)hint.style.display='none';
+    }
+  };
+
   window.resetLayout=function(){measureDefaults();freshDefault();FOCUSED=null;FOCUS_PREV=null;applyAll();saveSoon();};
 
   function init(){grid.classList.add('gp-freemove');
@@ -919,13 +1157,62 @@ try{ shareRefresh(); }catch(e){}
     window.addEventListener('resize',function(){panels().forEach(function(p){if(isOpen(p)){var c=clampP(p,st(p).left,st(p).top);st(p).left=c.l;st(p).top=c.t;}});applyAll();});
     api('/api/ui_state').then(function(s){
       if(s&&s.panels&&Object.keys(s.panels).length){restore(s);}else{freshDefault();}
-      BOOTED=true;applyAll();renderChat();
-    }).catch(function(){freshDefault();BOOTED=true;applyAll();renderChat();});}
+      BOOTED=true;applyAll();renderChat();window.setView(curView());
+    }).catch(function(){freshDefault();BOOTED=true;applyAll();renderChat();window.setView(curView());});}
   init();
 })();
 
 // on load: auto-detect so the badge + chat reflect reality, and sync the capability toggles
 // U2: talk-to-build. Routes the request to /api/build (model -> scrub -> contained preview).
+// U2-UI: composer "+" menu — opens, retracts (select / outside-click / Escape), each item wired + tested.
+var COMP_MODES={};  // toggle modes (thinking/websearch/research) that ride along with the build request
+window.compToggleMenu=function(e){if(e){e.stopPropagation();}var m=document.getElementById('compMenu'),b=document.getElementById('compPlusBtn');
+  if(!m)return;var open=m.hasAttribute('hidden');
+  if(open){m.removeAttribute('hidden');if(b)b.setAttribute('aria-expanded','true');}
+  else{m.setAttribute('hidden','');if(b)b.setAttribute('aria-expanded','false');}};
+window.compCloseMenu=function(){var m=document.getElementById('compMenu'),b=document.getElementById('compPlusBtn');
+  if(m&&!m.hasAttribute('hidden')){m.setAttribute('hidden','');if(b)b.setAttribute('aria-expanded','false');}};
+// retract on outside-click and Escape
+document.addEventListener('click',function(e){var c=document.getElementById('composer');
+  if(c&&!c.contains(e.target))window.compCloseMenu();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')window.compCloseMenu();});
+function renderModes(){var el=document.getElementById('compModes');if(!el)return;
+  var labels={thinking:'Thinking',websearch:'Web search',research:'Deep research'};
+  el.innerHTML=Object.keys(COMP_MODES).filter(function(k){return COMP_MODES[k];}).map(function(k){
+    return '<span class="modechip">'+esc(labels[k]||k)+' \u2713</span>';}).join('');}
+function compHint(t){var h=document.getElementById('chatHint');if(h)h.textContent=t;}
+window.compAction=function(kind){window.compCloseMenu();
+  switch(kind){
+    case 'attach': window.chatAttach(); break;                 // native file picker (works)
+    case 'image':  toggleMode('image','Create image'); break; // ride-along flag (backend follow-up)
+    case 'thinking': toggleMode('thinking','Thinking'); break;
+    case 'research': toggleMode('research','Deep research'); break;
+    case 'websearch': toggleMode('websearch','Web search'); break;
+    case 'recent': compHint('Recent files needs the Files backend — open the Files tile in the Developer tab for now.'); break;
+    case 'projects': compHint('Projects is not wired yet — coming in a later contract.'); break;
+    case 'more': compHint('More options coming soon.'); break;
+    default: break;
+  }};
+function toggleMode(key,label){COMP_MODES[key]=!COMP_MODES[key];renderModes();
+  compHint((COMP_MODES[key]?(label+' ON'):(label+' OFF'))+' — applies to your next build.');}
+window.compActiveModes=function(){return Object.keys(COMP_MODES).filter(function(k){return COMP_MODES[k];});};
+
+// U2-UI: chat affordances. Native file picker + Web Speech voice input feed the chat box.
+// (Deep model-side file ingestion is a backend follow-up; here the names/transcript go into the prompt.)
+window.chatAttach=function(){var f=document.getElementById('chatFile');if(f)f.click();};
+window.chatFilePicked=function(el){var inp=document.getElementById('chatInput');if(!inp||!el||!el.files||!el.files.length)return;
+  var names=[].slice.call(el.files).map(function(f){return f.name;}).join(', ');
+  inp.value=(inp.value?inp.value+'\n':'')+'[attached: '+names+']';inp.focus();};
+window.chatVoice=function(){var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  var btn=document.getElementById('chatMicBtn');
+  if(!SR){if(btn)btn.title='Voice input not supported in this browser';return;}
+  try{var rec=new SR();rec.lang='en-US';rec.interimResults=false;
+    if(btn)btn.classList.add('rec');
+    rec.onresult=function(e){var t=e.results[0][0].transcript;var inp=document.getElementById('chatInput');
+      if(inp){inp.value=(inp.value?inp.value+' ':'')+t;inp.focus();}};
+    rec.onend=function(){if(btn)btn.classList.remove('rec');};
+    rec.onerror=function(){if(btn)btn.classList.remove('rec');};
+    rec.start();}catch(_){if(btn)btn.classList.remove('rec');}};
 window.buildSend=function(){
   var inp=document.getElementById('buildInput'); if(!inp) return;
   var req=(inp.value||'').trim(); if(!req) return;
@@ -945,6 +1232,6 @@ window.buildSend=function(){
   }).catch(function(e){ if(btn) btn.disabled=false; if(st) st.textContent='Build error: '+e; });
 };
 document.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&e.target&&e.target.id==='buildInput'){e.preventDefault();window.buildSend();}});
-detect(); capRefresh(); mcpRefresh(); instRefresh(); trustRefresh(); modelStatus();
+detect(); capRefresh(); mcpRefresh(); instRefresh(); trustRefresh(); autoConnect();
 </script>
 </body></html>

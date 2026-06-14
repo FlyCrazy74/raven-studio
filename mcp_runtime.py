@@ -18,6 +18,38 @@ GRANTS_PATH = str(ROOT / "grants.json")
 _policy = mcp_gate.Policy()
 os.makedirs(WORKDIR, exist_ok=True)
 
+# --- TORVIEW (RAVEN-TORVIEW-01): onion-fetch is a STANDARD, NO-GRANT tool scoped to .onion ONLY.
+# Callable by the loaded AI exactly like any other tool, but needs NO capability grant because it can
+# only reach Tor onions (not the local network or arbitrary clearnet). Scope enforced in raven_onion.
+_ONION_TOOLS = [
+    {"name": "onion_fetch",
+     "description": "Open a Tor .onion address and read/return its content (HTTP GET/POST routed over "
+                    "RAVEN's existing Tor client). Onion-only; no permission grant required.",
+     "schema": {"type": "object",
+                "properties": {"url": {"type": "string", "description": "a .onion URL"},
+                               "method": {"type": "string", "enum": ["GET", "POST"], "default": "GET"},
+                               "body": {"type": ["object", "string", "null"], "description": "optional body for POST"}},
+                "required": ["url"]},
+     "enabled": True, "capability": None, "state_changing": False, "network": "tor-onion-only", "builtin": True},
+]
+
+
+def _is_onion_tool(tool):
+    return tool == "onion_fetch"
+
+
+def _call_onion_tool(tool, args):
+    """No-grant, onion-only execution path for the AI's onion tool. Bypasses the network grant by design
+    (the carve-out); raven_onion refuses anything that is not a .onion."""
+    try:
+        import raven_onion
+    except Exception as e:
+        return {"available": True, "decision": "deny", "reason": "onion_module_unavailable: " + type(e).__name__}
+    a = args or {}
+    r = raven_onion.fetch(a.get("url", ""), a.get("method", "GET"), a.get("body"))
+    return {"available": True, "decision": ("allow" if r.get("ok") else "deny"), "builtin": True,
+            "trace": ["builtin onion tool", "no-grant", "scope:.onion-only"], "result": r}
+
 
 def _grants():
     return capabilities.GrantStore(GRANTS_PATH).get_grants(MCP_APP)
@@ -50,13 +82,14 @@ def status():
 
 def tools():
     enabled = _policy.enabled_tools()
+    builtin = [dict(t) for t in _ONION_TOOLS]
     if not mcp_available():
-        return {"available": False, "tools": [], "policy": enabled}
+        return {"available": False, "tools": builtin, "policy": enabled}
     try:
         cat = _catalog()
     except Exception as e:
-        return {"available": True, "tools": [], "policy": enabled, "error": type(e).__name__}
-    out = []
+        return {"available": True, "tools": builtin, "policy": enabled, "error": type(e).__name__}
+    out = list(builtin)
     for t in cat:
         sp = enabled.get(t["name"], {})
         out.append({"name": t["name"], "description": t.get("description", ""), "schema": t.get("inputSchema"),
@@ -82,6 +115,8 @@ def audit(n=50):
 
 
 def call(tool, args, approved=False, rugpull=False):
+    if _is_onion_tool(tool):
+        return _call_onion_tool(tool, args)
     if not mcp_available():
         return {"available": False, "decision": "deny", "reason": "mcp_unavailable (bundled python only)"}
     import mcp_host

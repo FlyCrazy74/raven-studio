@@ -73,6 +73,10 @@ def main():
             page.on("pageerror", lambda exc: errors.append("pageerror: " + str(exc)[:160]))
             page.on("console", lambda m: (errors.append("console.error: " + m.text[:160]) if m.type == "error" else None))
             page.goto(url, wait_until="domcontentloaded")
+            # U2-UI: Studio defaults to the SPLASH/build view (tray hidden). The window-manager
+            # click-through below needs the full DEV workbench, so switch to it up front.
+            page.wait_for_function("typeof window.setView==='function'", timeout=10000)
+            page.evaluate("window.setView('dev')")
             page.wait_for_function("window.wsToggle && document.querySelectorAll('.tray button').length>=4", timeout=10000)
             page.wait_for_timeout(400)
 

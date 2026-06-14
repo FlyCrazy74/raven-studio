@@ -457,62 +457,122 @@ class _ShareManager:
         return {"ok": False, "error": "not_hosted_shared"}
 
     def publish(self, appid, progress=None, persistent=True, key_id=None):
-        """Gate-check -> app listener up -> tor up -> ephemeral onion -> {onion, url, app_port}.
-        Only an INSTALLED, gate-passed app may publish (ties 'share' to 'passed the baseline gate')."""
-        # 1) gate-check: installed + a launchable token (launch() enforces sealed/paid gating).
+        """Gate-check -> (server-backed: start its OWN server | static: app listener) -> tor up ->
+        ephemeral onion -> {onion, url, ...}. Only an INSTALLED, gate-passed app may publish. A
+        SERVER-BACKED ravelet (declares 'process' AND the user granted it) is served by its OWN server
+        over the onion (its gate runs server-side); otherwise the static /app/<token>/ surface is used."""
+        # 1) gate-check: installed.
         inst = {e["app"]: e for e in raven_run.installed().get("installed", [])}
         if appid not in inst:
             gate_feed.emit("share", appid, "publish", "REFUSED", "app is not installed / not gate-passed")
             return {"ok": False, "error": "not_installed", "reason": "only an installed, gate-passed app can be shared"}
-        lc = raven_run.launch(appid)
-        if not lc.get("ok"):
-            gate_feed.emit("share", appid, "publish", "REFUSED", lc.get("reason") or "app could not be launched for sharing")
-            return {"ok": False, "error": "launch_blocked", "reason": lc.get("reason"), "detail": lc}
-        token = lc["token"]
+
+        # 1b) IDEMPOTENT SINGLE-AUTHORITY (collision fix): one app -> at most ONE dedicated onion. If it
+        # is ALREADY up, return the existing onion. We never call create_ephemeral_hidden_service twice
+        # for the same persistent key -- that re-add is exactly the "Onion address collision" bug. This
+        # makes the collision structurally impossible no matter who calls publish (Share UI, Library, or
+        # auto-restore): there is one onion per app, and re-publish is a no-op that returns it.
+        with self._lock:
+            for _host, _sh in self.shares.items():
+                if _sh.get("app") == appid and not _sh.get("apps"):   # its OWN dedicated onion (not the shared one)
+                    if _sh.get("served"):
+                        return {"ok": True, "app": appid, "onion": _sh["onion"], "url": "/",
+                                "full_url": "http://" + _sh["onion"] + "/", "served": True,
+                                "served_port": _sh.get("served_port"), "reused": True,
+                                "note": "Already hosted on its own onion (reused; no re-publish)."}
+                    _ap = "/app/%s/index.html" % _sh.get("token")
+                    return {"ok": True, "app": appid, "onion": _sh["onion"], "url": _ap,
+                            "full_url": "http://" + _sh["onion"] + _ap, "token": _sh.get("token"),
+                            "reused": True, "note": "Already hosted (reused; no re-publish)."}
+
+        # 2) SERVER-BACKED? (declares 'process' AND granted) -> serve its own grant-gated backend.
+        served = self._served_backend_for(appid)
+        if served is not None and not served.get("ok"):
+            gate_feed.emit("share", appid, "publish", "REFUSED", served.get("reason") or "server-backed app not authorized")
+            return served
+        token = None
+        lc = None
+        if served is None:
+            lc = raven_run.launch(appid)
+            if not lc.get("ok"):
+                gate_feed.emit("share", appid, "publish", "REFUSED", lc.get("reason") or "app could not be launched for sharing")
+                return {"ok": False, "error": "launch_blocked", "reason": lc.get("reason"), "detail": lc}
+            token = lc["token"]
 
         with self._lock:
             if progress:
                 progress("preparing the app surface")
-            app_port = self._ensure_app_listener()
+            # the onion forwards to the served ravelet's OWN port (server-backed) or the shared static listener
+            target_port = served["served_port"] if served is not None else self._ensure_app_listener()
 
-            # 2) tor up (idempotent) + bootstrap
+            # 3) tor up (idempotent) + bootstrap
             try:
                 ctl = self.tor.start(progress=progress)
             except Exception as e:
                 gate_feed.emit("share", appid, "publish", "REFUSED", "tor failed to start: %s" % e)
                 return {"ok": False, "error": "tor_start_failed", "reason": str(e)}
 
-            # 3) ephemeral onion -> our app listener port
+            # 4) ephemeral onion -> target port
             if progress:
                 progress("publishing your app to a .onion address")
             try:
                 if persistent:
-                    # PERSISTENT: reuse this app's saved Ed25519 key (C6-sealed) so the .onion is the
-                    # SAME across restarts. The key is created + sealed ONCE on first host (no key yet).
                     kid = key_id or appid
                     k = raven_keys.ensure_key_via_controller(kid, ctl)
-                    resp = ctl.create_ephemeral_hidden_service({80: app_port},
+                    resp = ctl.create_ephemeral_hidden_service({80: target_port},
                                                                key_type=k["type"], key_content=k["blob"],
                                                                await_publication=True)
                 else:
-                    # EPHEMERAL: a fresh throwaway onion (the zero-cap one-off demo path).
-                    resp = ctl.create_ephemeral_hidden_service({80: app_port}, await_publication=True)
+                    resp = ctl.create_ephemeral_hidden_service({80: target_port}, await_publication=True)
             except Exception as e:
                 gate_feed.emit("share", appid, "publish", "REFUSED", "onion publish failed: %s" % e)
                 return {"ok": False, "error": "onion_publish_failed", "reason": str(e)}
             onion = resp.service_id + ".onion"
             host = onion.lower()
-            self.shares[host] = {"app": appid, "token": token, "onion": onion,
-                                 "service_id": resp.service_id, "created": int(time.time())}
+            if served is not None:
+                self.shares[host] = {"app": appid, "token": None, "served": True, "served_port": target_port,
+                                     "onion": onion, "service_id": resp.service_id, "created": int(time.time())}
+            else:
+                self.shares[host] = {"app": appid, "token": token, "onion": onion,
+                                     "service_id": resp.service_id, "created": int(time.time())}
 
+        if served is not None:
+            full = "http://" + onion + "/"
+            gate_feed.emit("share", appid, "publish", "ALLOWED",
+                           "published live over Tor at %s (server-backed; its own gate runs server-side)" % onion)
+            return {"ok": True, "app": appid, "onion": onion, "url": "/", "full_url": full,
+                    "served": True, "served_port": target_port,
+                    "note": "Server-backed ravelet served directly over the onion; its own gate runs "
+                            "server-side. Up only while RAVEN runs."}
         app_path = lc["url"]  # /app/<token>/index.html
         full = "http://" + onion + app_path
         gate_feed.emit("share", appid, "publish", "ALLOWED",
                        "published live over Tor at %s (app surface only)" % onion)
         return {"ok": True, "app": appid, "onion": onion, "url": app_path, "full_url": full,
-                "app_port": app_port, "token": token,
+                "app_port": target_port, "token": token,
                 "note": "Reachable by anyone with this .onion via a Tor browser. App surface only; "
                         "the control plane is not exposed. Up only while RAVEN runs."}
+
+    def _served_backend_for(self, appid):
+        """If `appid` is a SERVER-BACKED ravelet (declares the 'process' capability), return its
+        grant-gated backend start: {ok:True, served_port} when the user GRANTED 'process';
+        {ok:False, error:'process_not_granted'} when declared-but-not-granted (off until granted).
+        Returns None for ordinary (static) ravelets -> the existing static share path is used."""
+        try:
+            import ravelet_tabs
+            app_dir = raven_run.APPS_DIR / appid
+            kind, declared, has_entry = ravelet_tabs.classify(appid, app_dir)
+            if not declared:
+                return None  # not server-backed -> static path (unchanged)
+            if not ravelet_tabs._is_granted(appid, ravelet_tabs.SERVER_CAP):
+                return {"ok": False, "error": "process_not_granted",
+                        "reason": "This ravelet runs its own server (the 'process' capability). Grant 'process' before sharing."}
+            ob = ravelet_tabs.open_backend(appid)
+            if not ob.get("ok"):
+                return {"ok": False, "error": "served_start_failed", "reason": ob.get("error"), "detail": ob}
+            return {"ok": True, "served_port": ob["port"], "backend": ob}
+        except Exception:
+            return None  # any failure in the server-backed path -> fall back to the safe static share
 
     def stop(self, onion):
         host = (onion or "").lower().strip()
@@ -532,11 +592,17 @@ class _ShareManager:
                     removed = ctl.remove_ephemeral_hidden_service(sid)
                 except Exception:
                     removed = False
-            # close the per-app token so the app surface can't keep being used after stop
-            try:
-                raven_run.close_token(share["token"])
-            except Exception:
-                pass
+            # close the per-app token (static) OR the served backend (server-backed) after stop
+            if share.get("served"):
+                try:
+                    import ravelet_tabs; ravelet_tabs.close_backend(share["app"])
+                except Exception:
+                    pass
+            else:
+                try:
+                    raven_run.close_token(share["token"])
+                except Exception:
+                    pass
             self.shares.pop(host, None)
             gate_feed.emit("share", share["app"], "stop sharing", "ALLOWED", "onion %s dropped; no longer reachable" % share["onion"])
             # if nothing left, tear down tor + the app listener (idle = no daemon running)
@@ -561,7 +627,10 @@ class _ShareManager:
                         live.append({"app": aid, "onion": s["onion"], "shared": True,
                                      "url": "http://%s/app/%s/index.html" % (s["onion"], ae["token"]),
                                      "created": ae["created"]})
-                elif s.get("token"):  # dedicated single-app onion
+                elif s.get("served"):  # server-backed: onion fronts the ravelet's own server
+                    live.append({"app": s["app"], "onion": s["onion"], "shared": False, "served": True,
+                                 "url": "http://%s/" % s["onion"], "created": s["created"]})
+                elif s.get("token"):  # dedicated single-app onion (static)
                     live.append({"app": s["app"], "onion": s["onion"], "shared": False,
                                  "url": "http://%s/app/%s/index.html" % (s["onion"], s["token"]),
                                  "created": s["created"]})

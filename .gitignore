@@ -98,3 +98,7 @@ RAVEN_session_docs_*.zip
 
 LICENSE.proprietary.bak
 
+
+page.html.bak.*
+*.bak.*
+/tmp/

@@ -38,6 +38,8 @@ import capabilities
 import ui_state
 import mcp_runtime
 import raven_sign
+import ravelet_tabs
+import raven_onion
 import raven_run
 import gate_feed
 import gauntlet
@@ -388,6 +390,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(raven_run.uninstall(body.get("app")))
             if p == "/api/run/close":
                 return self._json(raven_run.close_token(body.get("token")))
+            if p == "/api/tab/open":
+                # RAVEN-TABS-01: open an installed ravelet on its OWN port (own origin -> own tab).
+                return self._json(ravelet_tabs.open_backend(body.get("app")))
+            if p == "/api/tab/close":
+                return self._json(ravelet_tabs.close_backend(body.get("app")))
+            if p == "/api/tab/status":
+                return self._json(ravelet_tabs.status())
+            if p == "/api/onion/fetch":
+                # RAVEN-TORVIEW-01: open/read a .onion over the EXISTING Tor SOCKS proxy. No grant; onion-only.
+                return self._json(raven_onion.fetch(body.get("url"), body.get("method", "GET"), body.get("body"),
+                                                    timeout=int(body.get("timeout", 30) or 30)))
+            if p == "/api/onion/render":
+                # dedicated Tor-routed Chromium context renders the real visitor page (onion-only).
+                return self._json(raven_onion.render(body.get("url")))
+            if p == "/api/onion/view":
+                # preview pane "Tor View": start a localhost reverse-proxy (own port) -> the app's live
+                # .onion over the EXISTING Tor. Accepts {onion} or {app}. Onion-only; isolated origin.
+                _ov = body.get("onion") or raven_onion.onion_for_app(body.get("app"))
+                if not _ov:
+                    return self._json({"ok": False, "error": "no_onion", "reason": "share this ravelet over Tor first"})
+                return self._json(raven_onion.start_view(_ov))
+            if p == "/api/onion/view_stop":
+                return self._json(raven_onion.stop_view(port=body.get("port"), onion=body.get("onion")))
             if p == "/api/app/call":
                 return self._appjson(raven_run.app_call(body.get("token"), body.get("op"), body.get("args") or {}))
             if p == "/api/share/publish":
@@ -436,6 +461,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(raven_model.set_active(body.get("id")))
             if p == "/api/model/disconnect":
                 return self._json(raven_model.disconnect())
+            if p == "/api/model/models":
+                # U1-B: live model list for a provider (OpenAI-compatible GET /models).
+                return self._json(raven_model.list_models(body))
             if p == "/api/build":
                 # U2: talk-to-build. model -> scrub (Layer 1) -> contained preview (the cage).
                 return self._json(raven_build.build_and_preview(

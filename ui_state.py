@@ -52,7 +52,7 @@ def save(data) -> dict:
         if isinstance(s, dict):
             panels[str(pid)[:64]] = {"left": _num(s.get("left")), "top": _num(s.get("top")),
                                      "width": _num(s.get("width")), "height": _num(s.get("height")),
-                                     "open": bool(s.get("open", True))}
+                                     "uh": _num(s.get("uh")), "open": bool(s.get("open", True))}
     blob = {"panels": panels, "chat": _clean_chat(data.get("chat"))}
     try:
         STATE_PATH.write_text(json.dumps(blob), encoding="utf-8")
