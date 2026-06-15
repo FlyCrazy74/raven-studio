@@ -102,3 +102,15 @@ LICENSE.proprietary.bak
 page.html.bak.*
 *.bak.*
 /tmp/
+
+# ---- Internal working docs (handovers/reports/checklists/contracts) — keep local, NOT public ----
+*_HANDOVER.md
+*_REPORT.md
+*_FINAL.md
+*_Contract.md
+MASTER_CHECKLIST.md
+RAVEN_REPO_VERIFICATION.md
+REPO-AUDIT-*.md
+
+# ---- Probe / bridge tooling (lives outside the repo, but never track it if copied in) ----
+auto_workspace/

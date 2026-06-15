@@ -340,6 +340,8 @@ def registry_index():
 
 
 def _appdir(name):
+    if not isinstance(name, str) or not name.strip():   # HARDEN V4: bad/empty app name -> non-existent path; callers return "unknown app" (no Path/int TypeError, no FileNotFound 500)
+        return SAMPLES / "__invalid_app__"
     samp = {"hello-raven": HELLO, "hello-net": HELLONET, "hello-post": HELLOPOST, "hello-paid": HELLOPAID}.get(name)
     if samp:
         return samp

@@ -116,6 +116,7 @@ class _AppOnlyHandler(BaseHTTPRequestHandler):
     Everything else -> 404 (not routed). Host policy: only the active .onion host or loopback."""
 
     server_version = "RAVEN-app/1.0"
+    timeout = 30  # HARDEN V-DoS: slow-loris / idle-connection timeout on the public onion surface
 
     def log_message(self, *a):
         pass
@@ -168,6 +169,8 @@ class _AppOnlyHandler(BaseHTTPRequestHandler):
         try:
             n = int(self.headers.get("Content-Length", 0))
             if n <= 0:
+                return {}
+            if n > 2_000_000:          # HARDEN V1: refuse oversized over the onion -> never read it (memory-DoS guard)
                 return {}
             raw = self.rfile.read(n)
             return json.loads(raw.decode("utf-8")) if raw else {}

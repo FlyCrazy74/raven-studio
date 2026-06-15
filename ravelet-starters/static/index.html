@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Static Ravelet Starter</title>
+  <style>
+    body{margin:0;font:16px/1.5 system-ui,Segoe UI,sans-serif;background:#0d1117;color:#e6edf3;
+         display:flex;min-height:100vh;align-items:center;justify-content:center}
+    .card{max-width:520px;padding:28px;border:1px solid #30363d;border-radius:14px;background:#161b22}
+    h1{margin:0 0 8px;font-size:20px}
+    p{margin:6px 0;color:#9da7b1}
+    button{margin-top:14px;padding:10px 16px;border:0;border-radius:8px;background:#2f81f7;color:#fff;
+           font-weight:600;cursor:pointer}
+    #out{margin-top:12px;font-weight:600;color:#3fb950;min-height:20px}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Hello from a static Ravelet</h1>
+    <p>No capabilities declared. No network. Renders in the contained sandbox and passes the gate green.</p>
+    <button id="go">Count a click</button>
+    <div id="out"></div>
+  </div>
+  <script>
+    var n = 0;
+    document.getElementById('go').addEventListener('click', function () {
+      n += 1;
+      document.getElementById('out').textContent = 'clicks: ' + n;
+    });
+  </script>
+</body>
+</html>

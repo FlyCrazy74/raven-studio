@@ -1,0 +1,16 @@
+{
+  "app": "raven.starter.server",
+  "name": "Starter — Server-backed",
+  "version": "1.0.0",
+  "capabilities": {
+    "process": {
+      "justification": "Runs its own local backend (served_app.py) on a Studio-assigned loopback port."
+    },
+    "network": {
+      "justification": "The page calls its own backend endpoint to echo a message.",
+      "allowed_hosts": ["127.0.0.1", "localhost"],
+      "methods": ["GET", "POST"],
+      "max_body_bytes": 65536
+    }
+  }
+}

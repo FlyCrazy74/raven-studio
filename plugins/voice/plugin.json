@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "voice",
+  "kind": "plugin",
+  "name": "Voice",
+  "version": "1.0.0",
+  "description": "Adds a mic button (speech-to-text) and reads replies aloud (text-to-speech) using the browser's built-in Web Speech API.",
+  "entry": "voice.js",
+  "assets": ["voice.js"],
+  "mount": "slot",
+  "capabilities": {
+    "microphone": { "justification": "Speech-to-text listens to the microphone when the user taps the mic button." },
+    "network": { "justification": "Browser speech recognition may use an online speech service." }
+  }
+}

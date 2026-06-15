@@ -75,8 +75,8 @@ def open_window(wait=True, shot=None):
     # a real launch (here), not on the in-process self-tests that import server directly.
     def _restore_hosted():
         try:
-            import raven_library
-            raven_library.restore_hosted()
+            import raven_restore
+            raven_restore.restore_and_check()   # RAVEN-RESTORE-01: full serve incl. server-backed backends + one-time startup self-check
         except Exception as _e:
             print("[RAVEN] auto-restore skipped:", _e)
     threading.Thread(target=_restore_hosted, daemon=True).start()

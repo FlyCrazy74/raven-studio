@@ -299,6 +299,12 @@ def _appcaps(appid):
 
 
 def app_call(token, op, args):
+    # HARDEN V4: app-context input is hostile -> validate types before use (token must be a hashable
+    # str for the dict lookup; op a str; args a dict). Garbage -> clean reject, never a 500.
+    if not isinstance(token, str) or not isinstance(op, str):
+        return {"ok": False, "error": "invalid_app_token"}
+    if not isinstance(args, dict):
+        return {"ok": False, "error": "bad_args"}
     appid = _TOKENS.get(token)
     if not appid:
         return {"ok": False, "error": "invalid_app_token"}

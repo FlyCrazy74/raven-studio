@@ -67,6 +67,7 @@ def _alive(o):
 # path -> {q, b, check(status,obj,text)->bool, needs_model}
 PROBES = {
     "/":                 {"check": lambda s, o, t: s == 200 and "RAVEN" in (t or "")},
+    "/editor":           {"check": lambda s, o, t: s == 200 and "RAVEN" in (t or "")},  # WORKBENCH-02: editor is an HTML page route (like /)
     "/api/ping":         {"check": lambda s, o, t: s == 200 and o.get("ok") is True},
     "/api/version":      {"check": lambda s, o, t: s == 200 and o.get("name") == "RAVEN" and bool(o.get("version"))},
     "/api/hello":        {"q": "name=Probe", "check": lambda s, o, t: s == 200 and "hello, Probe" in (o.get("message") or "")},

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import traceback
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -40,6 +41,10 @@ import mcp_runtime
 import raven_sign
 import ravelet_tabs
 import raven_onion
+import raven_workbench
+import raven_scaffold
+import raven_restore
+import raven_plugins
 import raven_run
 import gate_feed
 import gauntlet
@@ -66,6 +71,16 @@ def _page() -> str:
         return "<!doctype html><meta charset=utf-8><h1>RAVEN</h1><pre>page.html missing: %s</pre>" % e
 
 
+EDITOR_PATH = ROOT / "editor.html"
+
+
+def _editor() -> str:
+    try:
+        return EDITOR_PATH.read_text(encoding="utf-8")
+    except Exception as e:
+        return "<!doctype html><meta charset=utf-8><h1>RAVEN editor</h1><pre>editor.html missing: %s</pre>" % e
+
+
 def _version() -> dict:
     """Read the VERSION stamp (semver + build date) for /api/version."""
     name, version, build_date = "RAVEN", "0.0.0", "unknown"
@@ -81,10 +96,16 @@ def _version() -> dict:
     return {"name": name, "version": version, "build_date": build_date}
 
 
+MAX_BODY_BYTES = 2_000_000        # HARDEN V1: hard cap on a request body -> never read an oversized body into memory (DoS guard)
+_INFLIGHT = threading.Semaphore(64)  # HARDEN V-DoS: cap concurrent in-flight connections (thread/flood guard)
+
+
 def _read_body(handler) -> dict:
     try:
         n = int(handler.headers.get("Content-Length", 0))
         if n <= 0:
+            return {}
+        if n > MAX_BODY_BYTES:        # HARDEN V1: refuse oversized -> do NOT read it (memory-DoS guard)
             return {}
         raw = handler.rfile.read(n)
         return json.loads(raw.decode("utf-8")) if raw else {}
@@ -132,6 +153,20 @@ def _cap_ctx():
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30  # HARDEN V-DoS: per-connection socket timeout -> idle / slow-loris connections die
+
+    def handle(self):
+        # HARDEN V-DoS: cap concurrent connections; shed load when saturated (protects the host).
+        if not _INFLIGHT.acquire(timeout=2):
+            try: self.close_connection = True
+            except Exception: pass
+            return
+        try:
+            BaseHTTPRequestHandler.handle(self)
+        finally:
+            try: _INFLIGHT.release()
+            except Exception: pass
+
     def log_message(self, *a):
         pass  # quiet; remove this line to see request logs
 
@@ -152,9 +187,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, obj, "application/json")
 
     def _fail(self, e):
-        # a route error is logged server-side AND returned as a clean 500 (never a dropped conn)
+        # HARDEN V2: full detail logged server-side ONLY; client gets a GENERIC error (no host paths,
+        # username, or exception text that could disclose internals).
         traceback.print_exc()
-        return self._json({"error": type(e).__name__ + ": " + str(e)[:300]}, 500)
+        return self._json({"ok": False, "error": "internal_error"}, 500)
 
     def _appjson(self, obj, code=200):
         # responses for a sandboxed-iframe app's per-app channel (opaque origin -> needs CORS)
@@ -253,10 +289,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if p in ("/", "/index.html"):
                 return self._send(200, _page(), "text/html; charset=utf-8")
+            if p == "/editor":
+                return self._send(200, _editor(), "text/html; charset=utf-8")
             if p == "/api/gate/feed":
                 return self._json({"feed": gate_feed.tail(150), "stats": gate_feed.stats()})
             if p == "/api/share/status":
                 return self._json(raven_share.SHARES.status())
+            if p == "/api/restore/status":
+                # RAVEN-RESTORE-01: last boot restore + self-check report (real reachability)
+                return self._json(raven_restore.last_report())
+            if p == "/api/restore/check":
+                # RAVEN-RESTORE-01: re-run the self-check against CURRENT live state (no false-green)
+                return self._json(raven_restore.check_now())
+            if p == "/api/app/plugins":
+                # PLUGIN-SYSTEM-01: the installable plugin catalog
+                return self._json(raven_plugins.list_plugins())
             if p == "/api/lib/list":
                 return self._json(raven_library.list_library())
             if p == "/api/share/qr":
@@ -413,6 +460,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(raven_onion.start_view(_ov))
             if p == "/api/onion/view_stop":
                 return self._json(raven_onion.stop_view(port=body.get("port"), onion=body.get("onion")))
+            if p == "/api/app/source/list":
+                return self._json(raven_workbench.list_files(body.get("app")))
+            if p == "/api/app/source/get":
+                return self._json(raven_workbench.get_file(body.get("app"), body.get("path")))
+            if p == "/api/app/source/save":
+                return self._json(raven_workbench.save_file(body.get("app"), body.get("path"), body.get("content")))
+            if p == "/api/app/gate":
+                return self._json(raven_workbench.gate(body.get("app")))
+            if p == "/api/app/ai_edit":
+                return self._json(raven_workbench.ai_edit(body.get("app"), body.get("path"), body.get("request")))
+            if p == "/api/app/new":
+                # NEW-RAVELET-STD: create a new ravelet from the canonical gate-green server template
+                return self._json(raven_scaffold.new_ravelet(body.get("name")))
+            if p == "/api/app/plugin/add":
+                # PLUGIN-SYSTEM-01: drop a plugin into a ravelet (folder-confined, caps merge, then re-gate)
+                return self._json(raven_plugins.add_plugin(body.get("app"), body.get("plugin")))
             if p == "/api/app/call":
                 return self._appjson(raven_run.app_call(body.get("token"), body.get("op"), body.get("args") or {}))
             if p == "/api/share/publish":

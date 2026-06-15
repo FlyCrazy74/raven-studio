@@ -183,7 +183,8 @@ body.view-splash .grid > #chatCard{min-width:700px}
         <button class="stab" id="tabPreview" role="tab" onclick="setView('splash')" title="Vibe-code: talk to the AI, watch the app build in the phone preview">Preview</button>
         <button class="stab" id="tabDeveloper" role="tab" onclick="setView('dev')" title="Developer workbench: files, model, install, gate — the full controls">Developer</button>
       </div>
-      <button id="newWinBtn" onclick="newCustomWindow()" title="Create a custom window at runtime (the createWindow() API the dev tool uses)">&#43; New window</button>
+      <button id="newWinBtn" onclick="openRaveletEditor()" title="Open the ravelet editor: pick a ravelet, edit it (AI or files), gate-on-save, publish">Open Ravelet</button>
+      <button id="newRavBtn" onclick="newRaveletEditor()" title="Create a new gate-green server-backed ravelet from the canonical template and open it in the editor">+ New Ravelet</button>
       <button id="tidyBtn" onclick="wsTidy()" title="Re-justify the open windows into a clean, non-overlapping layout">&#9776; Tidy</button>
       <button id="resetLayoutBtn" onclick="resetLayout()" title="Reopen all windows at their default layout">Reset layout</button>
     </div>
@@ -391,11 +392,11 @@ body.view-splash .grid > #chatCard{min-width:700px}
       <div class="hint" id="shareProg" style="min-height:14px"></div>
       <div style="margin:6px 0 2px"><button id="shareSplashToggle" onclick="shareToggleSplash()" style="font-size:12px;padding:5px 10px">&#9881; Add your own splash page</button></div>
       <div id="shareSplashBox" style="display:none;margin:4px 0 6px">
-        <label style="margin:2px 0 4px">Splash page URL (a normal-web page that tells recipients to install a Tor browser; the .onion is appended after <span class="mono">#</span>). Default is example.com; point it at your own server if you like.</label>
+        <label style="margin:2px 0 4px">Splash page URL (a normal-web page that tells recipients to install a Tor browser; the .onion is appended after <span class="mono">#</span>). Default is empty (you hand out the raw .onion); point it at your own server if you like.</label>
         <div class="row" style="gap:8px">
           <input id="shareSplashUrl" type="text" placeholder="https://example.com/open" spellcheck="false">
           <button onclick="shareSaveSplash()">Save</button>
-          <button onclick="shareResetSplash()" title="Back to the example.com default">Default</button>
+          <button onclick="shareResetSplash()" title="Back to the default">Default</button>
         </div>
         <div class="hint" id="shareSplashHint" style="min-height:12px"></div>
       </div>
@@ -697,7 +698,7 @@ function trustRevoke(appid, cap){ api('/api/run/grant', 'POST', {app: appid, cap
 function trustUninstall(appid){ api('/api/run/uninstall', 'POST', {app: appid}).then(function(){ trustRefresh(); if(typeof instRefresh === 'function') instRefresh(); }); }
 
 // ===== Share over Tor (self-host) =====
-var SHARE_SPLASH_DEFAULT='https://example.com/open';
+var SHARE_SPLASH_DEFAULT='';
 function shareSplashUrl(){
   try{ var v=localStorage.getItem('raven_splash_url'); if(v!==null) return v; }catch(e){}
   return SHARE_SPLASH_DEFAULT;
@@ -760,7 +761,7 @@ function shareRender(s){
       +   '<button onclick="shareStop(\''+esc(sh.onion)+'\')">Stop sharing</button>'
       + '</div>'
       + '<div class="qrbox" style="margin-top:8px"></div>'
-      + '<details style="margin-top:12px"><summary class="small" style="cursor:pointer;color:#9aa7b4">More sharing options (for people who don\'t have Tor yet \u2014 sends them to example.com to install one)</summary>'
+      + '<details style="margin-top:12px"><summary class="small" style="cursor:pointer;color:#9aa7b4">More sharing options (for people who don\'t have Tor yet \u2014 sends them to a page that helps install one)</summary>'
       +   '<div class="small" style="color:#9aa7b4;margin:8px 0 2px">Guide link (sends them to install a Tor browser, then opens the app):</div>'
       +   '<div class="onion mono" style="word-break:break-all">'+esc(invite)+'</div>'
       +   '<textarea readonly rows="4" style="width:100%;font-family:var(--mono);font-size:11px;color:#cfe2ff;background:#0b0e14;margin-top:6px" onclick="this.select()">'+esc(shareInviteMessage(invite,raw))+'</textarea>'
@@ -1137,6 +1138,8 @@ try{ shareRefresh(); }catch(e){}
     s.open=(opts.open!==false);
     if(s.open){var sp=freeSpot(card,40,canvasBottom()+16);placeAt(card,sp.l,sp.t);card.style.zIndex=(++topZ);}
     applyAll();saveSoon();return card;};
+  window.openRaveletEditor=function(){ try{ window.open("/editor","_blank"); }catch(e){ location.href="/editor"; } };
+  window.newRaveletEditor=function(){ try{ window.open("/editor?new=1","_blank"); }catch(e){ location.href="/editor?new=1"; } };   // NEW-RAVELET-STD: deep-link the editor create flow
   window.newCustomWindow=function(){var n=(panels().length);
     return window.createWindow({title:'Custom window '+n,tag:'made by createWindow()',
       html:'<div class="note">This window was created at runtime by <span class="mono">createWindow()</span> &mdash; the hook the dev tool will use to make custom windows.</div>',open:true});};
