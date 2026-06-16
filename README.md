@@ -1,10 +1,10 @@
-# RAVEN — your voice, on your terms
+# RAVEN — your voice, your Freedom
 
 **A portable, offline, sovereign runtime to build, host, and share apps and content from your own machine — no cloud, no app store, no gatekeeper, no middleman touching your files or your money.**
 
 Describe what you want, an AI builds it inside a cage it can't escape, you watch it appear in a live phone preview, you sign it, and you self-host it over Tor — handing a stranger a link and a QR code that opens on their phone. All from one folder on your own computer.
 
-Built by **FlyCrazy74** — solo, in 3–4 days, by directing AI rather than writing the code by hand. RAVEN is proof of what one person and a clear vision can ship now.
+Built by **FlyCrazy74** — solo, in 7–9 days, by directing AI rather than writing the code by hand. RAVEN is proof of what one person and a clear vision can ship now.
 
 ---
 
@@ -14,7 +14,7 @@ The GitHub repo is **source + Tor** only. The complete, ready-to-run, self-conta
 
 **Download:** https://example.com/raven/RAVEN-full.zip *(placeholder — confirm before relying on it)*
 
-Unzip it anywhere and double-click `START_HERE.bat`. That's it. Nothing to install, nothing added to your system.
+Unzip it anywhere and double-click `START_HERE.vbs'. That's it. Nothing to install, nothing added to your system.
 
 > **Why the split?** The bundled runtime is ~1 GB of vendored binaries (Chromium alone is ~700 MB). Those don't belong in a source repo, so they live in the downloadable package. The repo carries the source you can read, audit, and fork.
 
@@ -62,7 +62,7 @@ Enforcement is at RAVEN's **API / browser-origin layer** — real against an app
 
 ## Run it
 
-- **Start:** double-click **`START_HERE.bat`**. (Desktop-slim fetches any missing runtime on first run; the full package needs nothing.)
+- **Start:** double-click **`START_HERE.vbs`**. (Desktop-slim fetches any missing runtime on first run; the full package needs nothing.)
 - **Green-bar (the verify-don't-trust self-test):** `python-embed\python.exe selftest.py` → expect **`RESULT: ALL GREEN`** (module tests, page-JS parse, real-Chromium UI click-through, route checker, the management-gate leg).
 - **Run the gauntlet (the live demo):** open the **Gate Monitor** window and click **Run the gauntlet** — it fires the real break-it suite (tampered bundle, forged voucher, off-allowlist + SSRF POST, oversized body, wrong seal password, a sandboxed-app hit on a management route) and you watch every attack get refused, live, in the feed.
 
