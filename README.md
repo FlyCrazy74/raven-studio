@@ -1,4 +1,4 @@
-# RAVEN — your voice, your Freedom
+# RAVEN — your voice, your freedom
 
 **A portable, offline, sovereign runtime to build, host, and share apps and content from your own machine — no cloud, no app store, no gatekeeper, no middleman touching your files or your money.**
 
